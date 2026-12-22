@@ -63,7 +63,14 @@ npm run typecheck
 npm run build
 ```
 
-The four browser journeys were exercised against the local Inngest Dev Server: a normal request completed all 12 stages, a temporary calibration failure retried successfully and completed all 12, an illegal double squeak was rejected, and revocation stopped the active permit. Four protocol unit tests and the production build also passed. The normal permit was independently verified on the public deployment against Inngest Cloud, where the real experiment recorded both acoustic-compliance and recipe-compliance scores.
+The four browser journeys passed against the local Inngest Dev Server and again against Inngest Cloud on the public deployment. The cloud experiment recorded both acoustic-compliance and recipe-compliance scores. Four protocol unit tests and the production build also passed.
+
+| Cloud journey | Observed result | Evidence |
+| --- | --- | --- |
+| Normal permit | 12/12, three distinct stamps, sound released once | [Screenshot](docs/demo.png) |
+| Emergency calibration jam | Two attempts, 12/12, sound released once | [Screenshot](docs/calibration-retry.png) |
+| Illegal double squeak | Terminal policy rejection | [Screenshot](docs/denied.png) |
+| Revocation | Permit revoked during the human signature wait | [Screenshot](docs/revoked.png) |
 
 ## Deployment
 
