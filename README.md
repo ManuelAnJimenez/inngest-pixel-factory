@@ -6,6 +6,10 @@ A twelve-station industrial production line devoted to manufacturing a single pi
 
 Created for [Inngest's 12 Days of [weird] Workflows](https://www.inngest.com/12-days-of-workflows).
 
+**[Play the live public demo](https://inngest-pixel-factory.vercel.app)**
+
+![Pixel Factory after a successful cloud production run with all twelve stations, one blue pixel and three accepted inspections](docs/demo.png)
+
 ## Try the factory
 
 - Choose any RGB color and click the output monitor to choose a coordinate. Click **Manufacture one pixel**. Approve the order at the control booth. Wait for all 12 stations and the single-pixel result.
@@ -56,6 +60,21 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+## Verified in production
+
+Five protocol unit tests passed, as well as type checking and the production build. All four browser journeys passed against the local Inngest Dev Server and again against Inngest Cloud on the public Vercel deployment. The test reads the actual RGBA raster and counts nontransparent pixels.
+
+| Cloud journey | Observed output | Evidence |
+| --- | --- | --- |
+| Normal production, blue pigment | 12/12, 3 checks, exactly one pixel at (3, 8) with RGBA (84, 183, 255, 255) | [Screenshot](docs/demo.png) |
+| Express order, injected furnace jam | Two mill attempts, 12/12, exactly one pixel at (16, 16) with RGBA (255, 178, 80, 255) | [Screenshot](docs/calibration-retry.png) |
+| Out-of-bounds target | Terminal rejection, zero opaque pixels | [Screenshot](docs/denied.png) |
+| Emergency stop during cooling | Cancelled, zero opaque pixels | [Screenshot](docs/revoked.png) |
+
+Cloud Agent Evals recorded one observed run of each pigment recipe. The precision recipe scored 100/100 on `#54B7FF`, and the quantized recipe scored 71/100 on `#FFB250`. Both runs produced exactly the requested final color after correction. These are individual verification runs, so the observed scores are evidence of working experiment attribution rather than an aggregate benchmark.
+
+The mobile layout was also verified without horizontal page overflow; the factory map can be scrolled independently.
 
 ## Deployment
 
