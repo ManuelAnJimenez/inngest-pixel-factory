@@ -63,18 +63,19 @@ npm run build
 
 ## Verified in production
 
-The screenshots in the table below and the pixel values they show come from the first version of the interface, before the delivered color followed the selected recipe.
-
-Five protocol unit tests passed, as well as type checking and the production build. All four browser journeys passed against the local Inngest Dev Server and again against Inngest Cloud on the public Vercel deployment. The test reads the actual RGBA raster and counts nontransparent pixels.
+Five protocol unit tests passed, as well as type checking and the production build. All four browser journeys passed against the local Inngest Dev Server and concurrently against Inngest Cloud on the public Vercel deployment. A fifth cloud order exercised the quantized recipe. The test reads the actual RGBA raster and counts nontransparent pixels. The screenshots show the current interface and results.
 
 | Cloud journey | Observed output | Evidence |
 | --- | --- | --- |
 | Normal production, blue pigment | 12/12, 3 checks, exactly one pixel at (3, 8) with RGBA (84, 183, 255, 255) | [Screenshot](docs/demo.png) |
 | Express order, injected furnace jam | Two mill attempts, 12/12, exactly one pixel at (16, 16) with RGBA (255, 178, 80, 255) | [Screenshot](docs/calibration-retry.png) |
+| Normal production, quantized pigment | 12/12, 3 checks, ordered `#B596F5`, delivered `#BB99EE`, exactly one pixel at (16, 16) with RGBA (187, 153, 238, 255) | [Screenshot](docs/quantized.png) |
 | Out-of-bounds target | Terminal rejection, zero opaque pixels | [Screenshot](docs/denied.png) |
 | Emergency stop during cooling | Cancelled, zero opaque pixels | [Screenshot](docs/revoked.png) |
 
-Cloud Agent Evals recorded one observed run of each pigment recipe. The precision recipe scored 100/100 on `#54B7FF`, and the quantized recipe scored 71/100 on `#FFB250`. Both runs produced exactly the requested final color after correction. These are individual verification runs, so the observed scores are evidence of working experiment attribution rather than an aggregate benchmark.
+In the cloud verification runs, the precision recipe scored 100/100 on `#54B7FF`, and the quantized recipe scored 70/100 on `#B596F5`. The delivered pixel matched the selected recipe in both cases. These are individual observations of the experiment.
+
+Realtime delivery is checked before an order is submitted. A simulated missing connection response recovered on retry and created exactly one order; when both probes received no response, no order was submitted.
 
 The mobile layout was also verified without horizontal page overflow; the factory map can be scrolled independently.
 
