@@ -8,7 +8,7 @@ Created for [Inngest's 12 Days of [weird] Workflows](https://www.inngest.com/12-
 
 **[Play the live public demo](https://inngest-pixel-factory.vercel.app)**
 
-![Pixel Factory, ready to take an order](docs/demo.png)
+![Pixel Factory, ready to take an order](docs/order.jpg)
 
 ## Try the factory
 
