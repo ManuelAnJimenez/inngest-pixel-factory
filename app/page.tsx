@@ -14,6 +14,21 @@ const statusLabel: Record<Status, string> = { idle: "Ready for order", working: 
 const palette = ["#FFB250", "#FF6A68", "#F2DD75", "#63DCAE", "#54B7FF", "#B596F5"];
 const isTerminal = (state: Status) => ["finished", "denied", "cancelled", "failed"].includes(state);
 
+function CoordinateInput({ axis, value, disabled, onChange }: { axis: "X" | "Y"; value: number; disabled: boolean; onChange: (value: number) => void }) {
+  const [empty, setEmpty] = useState(false);
+  return <label>
+    <span>{axis}</span>
+    <input type="number" aria-label={`Destination ${axis}`} min={0} max={CANVAS_SIZE - 1} step={1} inputMode="numeric" disabled={disabled}
+      value={empty && !disabled ? "" : value}
+      onChange={(event) => {
+        setEmpty(event.target.value === "");
+        const next = event.target.valueAsNumber;
+        onChange(Number.isFinite(next) ? Math.max(0, Math.min(CANVAS_SIZE - 1, Math.trunc(next))) : 0);
+      }}
+      onBlur={() => setEmpty(false)} />
+  </label>;
+}
+
 function OutputMonitor({ certificate, target, setTarget, locked, color }: { certificate?: Certificate; target: { x: number; y: number }; setTarget: (target: { x: number; y: number }) => void; locked: boolean; color: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const painted = certificate?.pixels[0];
@@ -41,7 +56,7 @@ function OutputMonitor({ certificate, target, setTarget, locked, color }: { cert
       </div>
       <span className="screen-caption">32 × 32 RGBA</span>
     </div>
-    <div className="output-description"><strong className="pixel-count">{certificate ? "1" : "0"}<span> of 1 pixel</span></strong><b>{certificate ? "Delivered. Look closely." : "Your canvas is empty."}</b><div className="target-detail"><span className="target-swatch" style={{ background: color }} /><span><small>You order</small>{color}</span>{painted && <><span className="target-swatch" style={{ background: painted.color }} /><span><small>You got</small>{painted.color}</span></>}</div><small>{certificate ? `At column ${painted?.x}, row ${painted?.y}. Exactly one opaque pixel on a transparent canvas.` : `Click the canvas to choose where it lands. Now: column ${target.x}, row ${target.y}.`}</small></div>
+    <div className="output-description"><strong className="pixel-count">{certificate ? "1" : "0"}<span> of 1 pixel</span></strong><b>{certificate ? "Delivered. Look closely." : "Your canvas is empty."}</b><div className="target-detail"><span className="target-swatch" style={{ background: color }} /><span><small>You order</small>{color}</span>{painted && <><span className="target-swatch" style={{ background: painted.color }} /><span><small>You got</small>{painted.color}</span></>}</div><small>{certificate ? `At column ${painted?.x}, row ${painted?.y}. Exactly one opaque pixel on a transparent canvas.` : `Click the canvas or edit X and Y. Now: column ${target.x}, row ${target.y}.`}</small></div>
   </div>;
 }
 
@@ -232,8 +247,11 @@ function Factory({ sessionId }: { sessionId: string }) {
         <label className="field-label" htmlFor="color">Pigment</label>
         <div className="color-input"><input id="color" type="color" value={color} onChange={(event) => chooseColor(event.target.value)} disabled={active}/><span>{color}</span><span className="rgb-mark">RGB</span></div>
         <div className="palette" aria-label="Preset colors">{palette.map((entry) => <button key={entry} type="button" aria-label={`Choose ${entry}`} disabled={active} className={color === entry ? "selected" : ""} onClick={() => chooseColor(entry)} style={{ backgroundColor: entry }}/>)}</div>
-        <label className="field-label">Destination coordinate</label>
-        <div className="coordinate"><div><span>X</span><b>{mode === "invalid" ? "32" : String(target.x).padStart(2, "0")}</b></div><div><span>Y</span><b>{String(target.y).padStart(2, "0")}</b></div></div>
+        <span className="field-label" id="coordinate-label">Destination coordinate (0–31)</span>
+        <div className="coordinate" role="group" aria-labelledby="coordinate-label">
+          <CoordinateInput axis="X" value={mode === "invalid" ? CANVAS_SIZE : target.x} disabled={active || mode === "invalid"} onChange={(x) => resetTarget({ ...target, x })} />
+          <CoordinateInput axis="Y" value={target.y} disabled={active} onChange={(y) => resetTarget({ ...target, y })} />
+        </div>
         <label className="field-label">Production priority</label>
         <div className="choice" role="group" aria-label="Production priority"><button disabled={active} className={priority === "standard" ? "selected" : ""} onClick={() => setPriority("standard")}>Standard</button><button disabled={active} className={priority === "urgent" ? "selected" : ""} onClick={() => setPriority("urgent")}>Express</button></div>
         <label className="field-label">Test the factory</label>

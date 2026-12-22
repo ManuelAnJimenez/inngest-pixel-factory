@@ -14,7 +14,7 @@ Created for [Inngest's 12 Days of [weird] Workflows](https://www.inngest.com/12-
 
 ## Try the factory
 
-- Choose any RGB color and click the output monitor to choose a coordinate. Click **Manufacture one pixel**, then **Authorize production** when the order bar asks. Wait for all 12 stations and the single-pixel result.
+- Choose any RGB color and click the output monitor or edit the X/Y fields to choose a coordinate from 0 to 31. Click **Manufacture one pixel**, then **Authorize production** when the order bar asks. Wait for all 12 stations and the single-pixel result.
 - **Furnace jam** injects a transient error and demonstrates durable recovery. Select **Express** to configure a higher scheduling priority.
 - **Invalid order** requests column 32, outside the valid 0–31 canvas. The workflow fails fast before producing any pixel.
 - **Emergency stop** cancels the order during approval or cooling. The output canvas stays empty.
