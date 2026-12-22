@@ -1,7 +1,7 @@
 {
-  "name": "inngest-boop-bureau",
+  "name": "inngest-pixel-factory",
   "version": "1.0.0",
-  "description": "A bureaucratic workflow for one rubber duck squeak",
+  "description": "Twelve industrial workflow mechanisms manufacture exactly one pixel",
   "scripts": {
     "test": "node --experimental-strip-types --test tests/protocol.test.ts",
     "dev": "next dev",

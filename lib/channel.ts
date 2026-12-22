@@ -1,7 +1,7 @@
 import { realtime } from "inngest";
 import { reportSchema } from "./protocol";
 
-export const bureauChannel = realtime.channel({
-  name: ({ sessionId }: { sessionId: string }) => `bureau:${sessionId}`,
+export const factoryChannel = realtime.channel({
+  name: ({ sessionId }: { sessionId: string }) => `pixel-factory:${sessionId}`,
   topics: { report: { schema: reportSchema } },
 });

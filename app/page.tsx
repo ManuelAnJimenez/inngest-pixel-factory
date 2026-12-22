@@ -1,190 +1,207 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { useRealtime } from "inngest/react";
-import { bureauChannel } from "@/lib/channel";
-import { STAGES, type BoopRequest, type Certificate, type Report } from "@/lib/protocol";
+import { factoryChannel } from "@/lib/channel";
+import { CANVAS_SIZE, STAMPS, STAGES, reportSchema, type Certificate, type PixelRequest, type Report } from "@/lib/protocol";
+import { FactoryScene } from "./factory-scene";
 
-type Mode = BoopRequest["scenario"];
-type Priority = BoopRequest["priority"];
+type Mode = PixelRequest["scenario"];
+type Priority = PixelRequest["priority"];
 type Status = Report["status"] | "idle";
+type Job = Pick<PixelRequest, "requestId" | "color" | "x" | "y" | "priority" | "scenario">;
+const statusLabel: Record<Status, string> = { idle: "Ready for order", working: "Production underway", waiting: "Operator approval required", finished: "Pixel delivered", denied: "Order rejected", cancelled: "Emergency stop", failed: "Production failed" };
+const palette = ["#FFB250", "#FF6A68", "#F2DD75", "#63DCAE", "#54B7FF", "#B596F5"];
+const isTerminal = (state: Status) => ["finished", "denied", "cancelled", "failed"].includes(state);
 
-const STATUS_LABEL: Record<Status, string> = {
-  idle: "Awaiting application", working: "In processing", waiting: "Signature required",
-  finished: "Permit authorized", denied: "Permit denied", cancelled: "Permit revoked", failed: "Processing failed",
-};
-
-function Duck({ approved }: { approved: boolean }) {
-  return <div className={`duck-portrait ${approved ? "duck-approved" : ""}`} aria-hidden="true">
-    <span className="portrait-grid" />
-    <div className="duck-shadow" />
-    <div className="duck-body"><div className="duck-wing" /></div>
-    <div className="duck-head"><span className="duck-eye" /><span className="duck-cheek" /></div>
-    <div className="duck-beak" /><div className="duck-cap"><span>★</span></div>
-    <div className="portrait-label">SUBJECT 001 / RUBBER DUCK</div>
+function OutputMonitor({ certificate, target, setTarget, locked, color }: { certificate?: Certificate; target: { x: number; y: number }; setTarget: (target: { x: number; y: number }) => void; locked: boolean; color: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const painted = certificate?.pixels[0];
+  useEffect(() => {
+    const context = ref.current?.getContext("2d");
+    if (!context) return;
+    context.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+    if (painted) { context.fillStyle = painted.color; context.fillRect(painted.x, painted.y, 1, 1); }
+  }, [painted]);
+  function pick(event: MouseEvent<HTMLCanvasElement>) {
+    if (locked) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setTarget({ x: Math.min(31, Math.max(0, Math.floor((event.clientX - bounds.left) / bounds.width * 32))), y: Math.min(31, Math.max(0, Math.floor((event.clientY - bounds.top) / bounds.height * 32))) });
+  }
+  function move(event: KeyboardEvent<HTMLCanvasElement>) {
+    if (locked || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    setTarget({ x: Math.max(0, Math.min(31, target.x + Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft"))), y: Math.max(0, Math.min(31, target.y + Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp"))) });
+  }
+  return <div className={`output-console ${certificate ? "delivered" : ""}`}>
+    <div className="output-screen">
+      <div className="output-monitor" style={{ "--pixel-color": color } as CSSProperties}>
+        <canvas ref={ref} width={CANVAS_SIZE} height={CANVAS_SIZE} data-testid="pixel-output" tabIndex={locked ? -1 : 0} aria-label={`Pixel output canvas. ${painted ? `One pixel at ${painted.x}, ${painted.y}` : `Target at ${target.x}, ${target.y}. Click or use arrow keys to choose a position.`}`} onClick={pick} onKeyDown={move} />
+        {!certificate && <span className="crosshair" style={{ left: `${target.x / 32 * 100}%`, top: `${target.y / 32 * 100}%` }} />}
+      </div>
+      <span className="screen-caption">32 × 32 RGBA</span>
+    </div>
+    <div className="output-description"><div className="eyebrow">OUTPUT MONITOR</div><strong className="pixel-count">{certificate ? "01" : "00"}<span> / 01</span></strong><b>{certificate ? "Pixel manufactured." : "Pixels manufactured"}</b><div className="target-detail"><span className="target-swatch" style={{ background: painted?.color ?? color }} /><span>{painted?.color ?? color}<small>({painted?.x ?? target.x}, {painted?.y ?? target.y})</small></span></div><small>{certificate ? "Exactly one opaque pixel on a transparent canvas." : "Click the monitor to choose the target position."}</small></div>
   </div>;
 }
 
-function playSqueak(certificate: Certificate) {
-  const audio = new AudioContext();
-  const now = audio.currentTime;
-  const length = certificate.durationMs / 1000;
-  const oscillator = audio.createOscillator();
-  const gain = audio.createGain();
-  oscillator.type = "triangle";
-  oscillator.frequency.setValueAtTime(certificate.pitch * 0.65, now);
-  oscillator.frequency.exponentialRampToValueAtTime(certificate.pitch * 1.65, now + length * 0.28);
-  oscillator.frequency.exponentialRampToValueAtTime(certificate.pitch * 0.58, now + length);
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.19, now + 0.024);
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + length);
-  oscillator.connect(gain).connect(audio.destination);
-  oscillator.start(now);
-  oscillator.stop(now + length);
-  oscillator.onended = () => { void audio.close(); };
-}
-
-function Bureau({ sessionId }: { sessionId: string }) {
+function Factory({ sessionId }: { sessionId: string }) {
+  const [color, setColor] = useState("#FFB250");
+  const [target, setTarget] = useState({ x: 16, y: 16 });
   const [mode, setMode] = useState<Mode>("normal");
   const [priority, setPriority] = useState<Priority>("standard");
   const [burst, setBurst] = useState(true);
   const [status, setStatus] = useState<Status>("idle");
-  const [requestId, setRequestId] = useState("");
   const [stage, setStage] = useState(0);
   const [completed, setCompleted] = useState<number[]>([]);
   const [journal, setJournal] = useState<Report[]>([]);
+  const [inspections, setInspections] = useState<Certificate["stamps"]>([]);
   const [certificate, setCertificate] = useState<Certificate>();
-  const [hasSqueaked, setHasSqueaked] = useState(false);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const current = useRef("");
-  const lastReport = useRef("");
+  const [approvalSent, setApprovalSent] = useState(false);
+  const [cancelSent, setCancelSent] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [started, setStarted] = useState(0);
+  const [draftCount, setDraftCount] = useState(0);
+  const current = useRef<Job | null>(null);
+  const lastStatus = useRef<Status>("idle");
+  const seen = useRef(new Set<string>());
   const journalBody = useRef<HTMLDivElement>(null);
 
   const { connectionStatus, messages } = useRealtime({
-    channel: bureauChannel({ sessionId }),
-    topics: ["report"] as const,
-    autoCloseOnTerminal: false,
+    channel: factoryChannel({ sessionId }), topics: ["report"] as const, autoCloseOnTerminal: false,
+    pauseOnHidden: false, historyLimit: 120, bufferInterval: 80,
     token: async () => {
-      const res = await fetch("/api/token", { method: "POST" });
-      if (!res.ok) throw new Error("Cannot connect to the bureau's live workflow service.");
-      return res.json();
+      const response = await fetch("/api/token", { method: "POST" });
+      if (!response.ok) throw new Error("Cannot establish the factory live connection.");
+      return response.json();
     },
   });
-  const latest = messages.byTopic.report?.data;
 
   useEffect(() => {
-    if (!latest || latest.requestId !== current.current) return;
-    const key = `${latest.requestId}-${latest.stage}-${latest.status}-${latest.message}`;
-    if (key === lastReport.current) return;
-    lastReport.current = key;
-    setStatus(latest.status);
-    setStage(latest.stage);
-    setCompleted((old) => [...new Set([...old, ...latest.completed])]);
-    setJournal((old) => [...old, latest]);
-    if (latest.certificate) setCertificate(latest.certificate);
-    setBusy(false);
-  }, [latest]);
-
-  useEffect(() => {
-    if (journalBody.current) journalBody.current.scrollTop = journalBody.current.scrollHeight;
-  }, [journal]);
+    if (!current.current) return;
+    const reports = messages.all.flatMap((item) => {
+      const parsed = reportSchema.safeParse(item.data);
+      if (!parsed.success) return [];
+      const report = parsed.data;
+      if (report.requestId !== current.current?.requestId) return [];
+      const key = `${report.requestId}/${report.stage}/${report.status}/${report.message}/${report.at}`;
+      if (seen.current.has(key)) return [];
+      seen.current.add(key);
+      return [report];
+    });
+    if (!reports.length) return;
+    setJournal((old) => [...old, ...reports]);
+    setCompleted((old) => [...new Set([...old, ...reports.flatMap((item) => item.completed)])]);
+    setInspections((old) => [...new Set([...old, ...reports.flatMap((item) => item.stamp ? [item.stamp] : []), ...reports.flatMap((item) => item.certificate?.stamps ?? [])])]);
+    for (const report of reports) {
+      if (isTerminal(lastStatus.current)) continue;
+      lastStatus.current = report.status;
+      setStatus(report.status); setStage(report.stage);
+      if (report.certificate) { setCertificate(report.certificate); setElapsed(report.certificate.elapsedMs); }
+    }
+  }, [messages.all]);
 
   const active = status === "working" || status === "waiting";
   const connected = connectionStatus === "open";
-  const canCancel = active && (stage === 4 || stage === 5);
+  const canCancel = active && (status === "waiting" || stage === 5);
+  const lastMessage = journal.at(-1)?.message;
+  const jam = lastMessage?.includes("FURNACE JAM") ?? false;
+  useEffect(() => { if (journalBody.current) journalBody.current.scrollTop = journalBody.current.scrollHeight; }, [journal]);
+  useEffect(() => {
+    if (!active || !started) return;
+    const timer = setInterval(() => setElapsed(Date.now() - started), 200);
+    return () => clearInterval(timer);
+  }, [active, started]);
 
-  async function action(action: "launch" | "approve" | "cancel", id = requestId) {
-    setBusy(true);
-    setProblem("");
+  async function action(kind: "launch" | "approve" | "cancel", job: Job) {
+    setBusy(true); setProblem("");
+    if (kind === "approve") setApprovalSent(true);
+    if (kind === "cancel") setCancelSent(true);
     try {
-      const result = await fetch("/api/permit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: id, priority, scenario: mode, action, burst }) });
-      const data = await result.json();
-      if (!result.ok) throw new Error(data.error || "Request failed");
-      if (action === "launch") {
-        setStatus("working");
-        setStage(8);
-        setJournal([{
-          requestId: id, stage: 8, status: "working", message: `${data.events} draft event${data.events === 1 ? "" : "s"} accepted by Inngest. Waiting for the debounce window.`,
-          completed: [], at: new Date().toISOString(),
-        }]);
-      } else {
-        setJournal((old) => [...old, { requestId: id, stage: action === "approve" ? 4 : 5, status: "working", message: action === "approve" ? "Signature event accepted by Inngest." : "Revocation event accepted by Inngest.", completed: [], at: new Date().toISOString() }]);
-      }
-    } catch (err) {
-      setProblem(err instanceof Error ? err.message : "Unexpected error filing request.");
-      if (action === "launch") setStatus("failed");
+      const response = await fetch("/api/permit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...job, action: kind, burst }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Request failed");
+      if (kind === "launch") setDraftCount(result.events);
+      setJournal((old) => [...old, { requestId: job.requestId, stage: kind === "launch" ? 8 : kind === "approve" ? 4 : 5, status: "working", completed: [], at: new Date().toISOString(), message: kind === "launch" ? `${result.events} draft events accepted by Inngest. Intake debounce window opened.` : kind === "approve" ? "Operator approval event accepted by Inngest." : "Emergency-stop event accepted by Inngest." }]);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Unexpected production error.");
+      if (kind === "launch") { setStatus("failed"); lastStatus.current = "failed"; }
+      if (kind === "approve") setApprovalSent(false);
+      if (kind === "cancel") setCancelSent(false);
     } finally { setBusy(false); }
   }
 
   function launch() {
-    const id = crypto.randomUUID();
-    current.current = id;
-    lastReport.current = "";
-    setRequestId(id);
-    setCompleted([]);
-    setStage(8);
-    setJournal([]);
-    setCertificate(undefined);
-    setHasSqueaked(false);
-    setStatus("working");
-    void action("launch", id);
+    const job: Job = { requestId: crypto.randomUUID(), color, x: mode === "invalid" ? 32 : target.x, y: target.y, scenario: mode, priority };
+    current.current = job; seen.current.clear(); lastStatus.current = "working";
+    setStage(8); setStatus("working"); setCompleted([]); setInspections([]); setJournal([]); setCertificate(undefined);
+    setApprovalSent(false); setCancelSent(false); setElapsed(0); setStarted(Date.now()); setDraftCount(0);
+    void action("launch", job);
   }
 
-  function release() {
-    if (!certificate || hasSqueaked) return;
-    playSqueak(certificate);
-    setHasSqueaked(true);
+  function resetForNewOrder() {
+    if (!isTerminal(lastStatus.current)) return;
+    current.current = null; lastStatus.current = "idle";
+    setStatus("idle"); setStage(0); setCompleted([]); setInspections([]); setCertificate(undefined); setJournal([]); setElapsed(0); setDraftCount(0);
+    setProblem("");
   }
+  function resetTarget(next: { x: number; y: number }) { resetForNewOrder(); setTarget(next); }
+  function chooseColor(next: string) { resetForNewOrder(); setColor(next.toUpperCase()); }
 
-  return <main className="shell">
+  return <main className="shell" style={{ "--selected-color": color } as CSSProperties}>
     <header className="topbar">
-      <div className="brand"><span className="emblem">B<span>.</span></span><div><strong>Bureau of the Boop</strong><small>DEPARTMENT OF ACOUSTIC AFFAIRS</small></div></div>
-      <div className="topright"><span className={`connection ${connected ? "online" : ""}`}><i />{connected ? "INNGEST LIVE" : connectionStatus === "connecting" ? "CONNECTING" : "OFFLINE"}</span><a href="https://www.inngest.com/12-days-of-workflows" target="_blank" rel="noreferrer">About the challenge ↗</a></div>
+      <a className="brand" href="#top"><span className="brand-icon"><i/><i/><i/><i/></span><span>PIXEL <b>FACTORY</b><small>Industrial division / Line 01</small></span></a>
+      <div className="topright"><span className={`connection ${connected ? "online" : ""}`}><i/>{connected ? "INNGEST LIVE" : connectionStatus === "connecting" ? "CONNECTING" : "OFFLINE"}</span><a href="https://www.inngest.com/12-days-of-workflows" target="_blank" rel="noreferrer">The challenge ↗</a></div>
     </header>
-    <section className="hero">
-      <div className="hero-copy"><div className="eyebrow">OFFICIAL PERMIT APPLICATION &nbsp; · &nbsp; FORM BP-001</div><h1>One tiny squeak.<br /><em>Twelve departments.</em></h1><p>Our rubber officer needs a permit to squeak. Test the entire ridiculous process, powered by twelve real Inngest workflow mechanisms.</p><div className="hero-info"><span><b>{completed.length.toString().padStart(2, "0")}</b> / 12 mechanisms completed</span><span className="separator" /><span><b>{certificate ? "01" : "00"}</b> authorized squeaks</span></div></div>
-      <Duck approved={status === "finished"} />
+
+    <section className="hero" id="top">
+      <div className="hero-copy"><div className="eyebrow"><span className="signal"/> PRODUCTION LINE 01</div><h1>All this.<br/><em>For one pixel.</em></h1><p>Choose a color. Send it through twelve industrial machines. At the end, we paint exactly one pixel.</p><div className="hero-metrics"><div><b>{String(completed.length).padStart(2, "0")}<small>/12</small></b><span>Mechanisms</span></div><div><b>{inspections.length}<small>/3</small></b><span>QC checks</span></div><div><b>{(elapsed / 1000).toFixed(1)}<small>s</small></b><span>Elapsed</span></div></div></div>
+      <OutputMonitor certificate={certificate} target={target} setTarget={resetTarget} locked={active} color={color} />
     </section>
+
     <div className="workspace">
-      <section className="card application">
-        <div className="card-heading"><div><span className="eyebrow">APPLICATION</span><h2>Request a boop</h2></div><span className="paper-id">BP–001</span></div>
-        <label>Filing priority</label>
-        <div className="choice" role="group" aria-label="Filing priority"><button disabled={active} className={priority === "standard" ? "selected" : ""} onClick={() => setPriority("standard")}>Ordinary</button><button disabled={active} className={priority === "urgent" ? "selected" : ""} onClick={() => setPriority("urgent")}>Emergency</button></div>
-        <label>Demonstration mode</label>
-        <div className="modes" role="group" aria-label="Demonstration mode">
-          {([ ["normal", "Normal permit", "All 12 mechanisms"], ["jammed", "Calibration jam", "Recover from a temporary error"], ["double", "Illegal double squeak", "Demonstrate fail-fast rejection"] ] as const).map(([value, title, desc]) => <button key={value} className={`mode ${mode === value ? "selected" : ""}`} disabled={active} onClick={() => setMode(value)}><span className="radio" /><span><b>{title}</b><small>{desc}</small></span></button>)}
-        </div>
-        <label className="check"><input type="checkbox" checked={burst} onChange={(e) => setBurst(e.target.checked)} disabled={active} /> Simulate three impatient submissions</label>
-        <div className="processing"><span className={`status-dot ${status}`} />{STATUS_LABEL[status]}{busy && <span className="spinner" />}</div>
-        {!active && <button className="primary" onClick={launch} disabled={!connected || busy}>{status === "idle" ? "File my application" : "File another permit"}<span>↗</span></button>}
-        {status === "waiting" && <button className="primary" disabled={busy} onClick={() => action("approve")}>Sign the permit <span>✍</span></button>}
-        {canCancel && <button className="cancel" disabled={busy} onClick={() => action("cancel")}>Revoke application</button>}
-        {active && status !== "waiting" && !canCancel && <div className="wait-note">The departments are processing your request.</div>}
+      <aside className="panel controls">
+        <div className="panel-heading"><div><span className="eyebrow">Control station</span><h2>New order</h2></div><span className="panel-index">01</span></div>
+        <label className="field-label" htmlFor="color">Pigment</label>
+        <div className="color-input"><input id="color" type="color" value={color} onChange={(event) => chooseColor(event.target.value)} disabled={active}/><span>{color}</span><span className="rgb-mark">RGB</span></div>
+        <div className="palette" aria-label="Preset colors">{palette.map((entry) => <button key={entry} type="button" aria-label={`Choose ${entry}`} disabled={active} className={color === entry ? "selected" : ""} onClick={() => chooseColor(entry)} style={{ backgroundColor: entry }}/>)}</div>
+        <label className="field-label">Destination coordinate</label>
+        <div className="coordinate"><div><span>X</span><b>{mode === "invalid" ? "32" : String(target.x).padStart(2, "0")}</b></div><div><span>Y</span><b>{String(target.y).padStart(2, "0")}</b></div></div>
+        <label className="field-label">Production priority</label>
+        <div className="choice" role="group" aria-label="Production priority"><button disabled={active} className={priority === "standard" ? "selected" : ""} onClick={() => setPriority("standard")}>Standard</button><button disabled={active} className={priority === "urgent" ? "selected" : ""} onClick={() => setPriority("urgent")}>Express</button></div>
+        <label className="field-label">Test the factory</label>
+        <div className="modes" role="group" aria-label="Demonstration mode">{([ ["normal", "Normal production", "Complete all twelve stations"], ["jammed", "Furnace jam", "Inject a temporary retryable fault"], ["invalid", "Invalid order", "Reject an out-of-bounds pixel"] ] as const).map(([value, title, description]) => <button key={value} disabled={active} className={`mode ${mode === value ? "selected" : ""}`} onClick={() => setMode(value)}><span className="radio"/><span><b>{title}</b><small>{description}</small></span></button>)}</div>
+        <label className="check"><input type="checkbox" checked={burst} onChange={(event) => setBurst(event.target.checked)} disabled={active}/> Send 3 duplicate drafts (debounce)</label>
+        <div className={`processing ${status}`}><span className="status-dot"/>{statusLabel[status]}{busy && <span className="spinner"/>}</div>
+        {!active && <button className="primary" disabled={!connected || busy} onClick={launch}>{status === "idle" ? "Manufacture one pixel" : "Start another pixel"}<span>▶</span></button>}
+        {status === "waiting" && <button className="primary approval" disabled={approvalSent || busy} onClick={() => current.current && action("approve", current.current)}>{approvalSent ? "Approval submitted" : "Authorize production"}<span>↵</span></button>}
+        {canCancel && <button className="stop" disabled={cancelSent || busy} onClick={() => current.current && action("cancel", current.current)}>■ Emergency stop</button>}
+        {active && !canCancel && <div className="wait-note">Wait for the next station to report.</div>}
         {problem && <div className="error" role="alert">{problem}</div>}
-        {!connected && <div className="connection-note">Live workflow connection is required. Reconnect or reload if it remains offline.</div>}
-      </section>
-      <section className="card flow">
-        <div className="card-heading"><div><span className="eyebrow">LIVE INNGEST EXECUTION</span><h2>The approval chain</h2></div><time>{completed.length}/12</time></div>
-        <div className="progress-track"><span style={{ width: `${completed.length / 12 * 100}%` }} /></div>
-        <div className="stage-grid">{STAGES.map((item) => <div key={item.id} className={`stage ${completed.includes(item.id) ? "done" : stage === item.id && active ? "current" : "pending"}`} title={item.detail}><div className="stage-top"><span className="stage-num">{String(item.id).padStart(2, "0")}</span><span className="stage-state">{completed.includes(item.id) ? "✓" : stage === item.id && active ? "●" : "○"}</span></div><strong>{item.title}</strong><small>{item.feature}</small></div>)}</div>
+        {!connected && <div className="wait-note">Waiting for the live Inngest connection.</div>}
+      </aside>
+      <section className="panel factory-panel">
+        <div className="panel-heading"><div><span className="eyebrow">Live factory floor</span><h2>Production line</h2></div><div className="factory-progress"><b>{completed.length}/12</b><span>STATIONS</span></div></div>
+        <div className="progress"><span style={{ width: `${completed.length / 12 * 100}%` }}/></div>
+        <FactoryScene stage={stage} completed={completed} color={color} status={status} jam={jam}/>
+        <div className={`live-banner ${status}`}><span className="live-marker"/><div><strong>{status === "idle" ? "Factory standing by" : STAGES.find((item) => item.id === stage)?.title ?? statusLabel[status]}</strong><p>{lastMessage ?? "Set a pigment and start the line to see actual Inngest events move the pixel."}</p></div></div>
       </section>
     </div>
-    <div className="bottom-grid">
-      <section className="card journal"><div className="card-heading"><div><span className="eyebrow">RECEIVED FROM INNGEST</span><h2>Department log</h2></div><span className="counter">{journal.length} MESSAGES</span></div><div className="journal-body" ref={journalBody} aria-live="polite">{journal.length === 0 ? <p className="empty">Your application history will appear here when the workflow starts.</p> : journal.map((item, i) => <div className="journal-row" key={`${i}-${item.at}`}><time>{new Date(item.at).toLocaleTimeString([], { hour12: false })}</time><span className={`log-marker ${item.status}`} /><span>{item.message}</span></div>)}</div></section>
-      <section className={`card certificate ${certificate ? "cert-issued" : ""}`}><div className="card-heading"><div><span className="eyebrow">FINAL DOCUMENT</span><h2>Acoustic permit</h2></div><div className="certificate-seal">BOOP<br />★</div></div>{certificate ? <><div className="cert-serial">{certificate.serial}</div><div className="cert-data"><span>Recipe <b>{certificate.variant}</b></span><span>Score <b>{certificate.score}/100</b></span><span>Length <b>{certificate.durationMs}ms</b></span><span>Pitch <b>{certificate.pitch}Hz</b></span></div><p>Verified by {certificate.stamps.length} distinct inspectors. One squeak approved.</p><button className="primary" onClick={release} disabled={hasSqueaked}>{hasSqueaked ? "Squeak released ✓" : "Release your squeak"}<span>♪</span></button></> : <div className="cert-blank"><span>▧</span><p>No permit issued. Await all twelve approvals.</p></div>}</section>
-    </div>
-    <footer><span>2026 • The Bureau of the Boop • Fictional department, real workflow.</span><span>Built with Inngest · 12 Days of [weird] Workflows</span></footer>
+
+    <section className="bottom-grid">
+      <div className="panel log-panel"><div className="panel-heading"><div><span className="eyebrow">Incoming events</span><h2>Production telemetry</h2></div><span className="counter">{journal.length} REPORTS</span></div><div className="journal" ref={journalBody} aria-live="polite">{journal.length ? journal.map((entry, index) => <div className="log-entry" key={`${index}-${entry.at}`}><time>{new Date(entry.at).toLocaleTimeString([], { hour12: false })}</time><i className={entry.status}/><span>{entry.message}</span></div>) : <div className="empty">Live execution reports will appear here.</div>}</div></div>
+      <div className={`panel report-panel ${certificate ? "verified" : ""}`}><div className="panel-heading"><div><span className="eyebrow">Quality assurance</span><h2>Production report</h2></div><span className="qc-stamp">{certificate ? "PASSED" : "PENDING"}</span></div><div className="inspection-list">{STAMPS.map((stamp) => <div key={stamp}><i className={inspections.includes(stamp) ? "passed" : ""}>{inspections.includes(stamp) ? "✓" : "○"}</i>{stamp.replaceAll("-", " ")}</div>)}</div>{certificate ? <><div className="report-serial">{certificate.serial}</div><div className="report-metrics"><div><span>Draft events</span><b>{draftCount}</b></div><div><span>Mill attempts</span><b>{certificate.attempts}</b></div><div><span>A/B recipe</span><b>{certificate.recipe.variant}</b></div><div><span>Recipe score</span><b>{certificate.recipe.score}/100</b></div><div><span>RGB error</span><b>{certificate.recipe.delta}</b></div><div><span>Final color</span><b>{certificate.pixels[0].color}</b></div></div><div className="completed-report">✓ One batch commit. One actual pixel. Twelve mechanisms.</div></> : <p className="empty">The three independent inspections and calibration scores appear after the workflow runs.</p>}</div>
+    </section>
+    <footer><span>PIXEL FACTORY / 12 Days of [weird] Workflows</span><span>Built with Inngest · Next.js · Canvas 2D</span></footer>
   </main>;
 }
 
 export default function Page() {
-  const [sessionId, setSessionId] = useState<string>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    fetch("/api/session", { cache: "no-store" }).then((res) => { if (!res.ok) throw new Error(); return res.json(); }).then((value) => setSessionId(value.sessionId)).catch(() => setError(true));
-  }, []);
-  if (error) return <main className="loading"><h1>Registry unavailable.</h1><button className="primary" onClick={() => location.reload()}>Retry</button></main>;
-  if (!sessionId) return <main className="loading"><span className="spinner" /> Opening the Bureau of the Boop…</main>;
-  return <Bureau sessionId={sessionId} />;
+  const [sessionId, setSessionId] = useState<string>(); const [error, setError] = useState(false);
+  useEffect(() => { fetch("/api/session", { cache: "no-store" }).then((response) => { if (!response.ok) throw new Error(); return response.json(); }).then((value) => setSessionId(value.sessionId)).catch(() => setError(true)); }, []);
+  if (error) return <main className="loading"><h1>Factory unavailable</h1><button className="primary" onClick={() => location.reload()}>Reconnect</button></main>;
+  if (!sessionId) return <main className="loading"><span className="spinner"/> Starting the factory…</main>;
+  return <Factory sessionId={sessionId}/>;
 }

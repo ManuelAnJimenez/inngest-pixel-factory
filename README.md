@@ -1,44 +1,38 @@
-# Bureau of the Boop 🦆
+# Pixel Factory
 
-One rubber duck. One squeak. Twelve departments.
+**All this. For one pixel.**
 
-The Bureau is a fictional municipal agency that demands a full workflow before granting permission to squeak a rubber duck once. A citizen files a permit, waits for an acoustic laboratory, signs the request, waits through a ceremonial cooling period, and receives a stamped certificate before the browser synthesizes a single squeak. The dashboard streams real workflow reports from Inngest.
+A twelve-station industrial production line devoted to manufacturing a single pixel on a 32 × 32 transparent canvas. Choose a pigment and a coordinate, launch the factory, authorize the process, observe the moving machines and receive one inspected pixel. The production floor reflects live reports from Inngest's workflows. The canvas really contains exactly one opaque pixel after successful production.
 
-Created for the [12 Days of [weird] Workflows build-a-thon](https://www.inngest.com/12-days-of-workflows).
+Created for [Inngest's 12 Days of [weird] Workflows](https://www.inngest.com/12-days-of-workflows).
 
-**[Live public demo](https://inngest-boop-bureau.vercel.app)**
+## Try the factory
 
-![A completed permit with all twelve mechanisms received from Inngest Cloud](docs/demo.png)
+- Choose any RGB color and click the output monitor to choose a coordinate. Click **Manufacture one pixel**. Approve the order at the control booth. Wait for all 12 stations and the single-pixel result.
+- **Furnace jam** injects a transient error and demonstrates durable recovery. Select **Express** to configure a higher scheduling priority.
+- **Invalid order** requests column 32, outside the valid 0–31 canvas. The workflow fails fast before producing any pixel.
+- **Emergency stop** cancels the order during approval or cooling. The output canvas stays empty.
 
-## Try the bureau
+The canvas animation represents actual server-reported workflow state. The machinery is fictional, the events, durable steps, retries, inspections, batching and experiment scores are real. The two deterministic pigment recipes are measured by RGB distance from the target. Inngest Agent Evals records both the run score and variant attribution. The final correction makes the output match the selected color regardless of the experimental recipe.
 
-- File a normal permit with three impatient submissions enabled. Sign when requested, wait for the completed permit, then release the sound. The final inspector batch can take up to 30 seconds.
-- Select **Calibration jam** for a deliberately injected temporary error that the real Inngest retry machinery recovers from.
-- Select **Illegal double squeak** to observe a terminal policy rejection.
-- Revoke a permit during signature or cooling-off. The cancellation event stops the parent workflow.
+## Twelve mechanisms
 
-The duck, calibration service, and bureaucracy are fictional. The event delivery, orchestration, step execution, retry, batching, and live reports are implemented by Inngest. The acoustic evaluation measures how closely each synthetic recipe matches the department's target (500 Hz and 320 ms). It requires no AI API account or microphone.
-
-## All twelve primitives
-
-The orchestration is in [`lib/functions.ts`](lib/functions.ts).
-
-| Day | Inngest primitive | Implementation |
+| Day | Inngest primitive | Factory implementation |
 | --- | --- | --- |
-| 1 | Durable steps | `step.run` records a stable application serial before an invoked calibration can fail. |
-| 2 | Fail fast | `NonRetriableError` rejects the illegal double squeak. |
-| 3 | Invoke | `step.invoke` calls the acoustic lab and awaits its result. |
-| 4 | Wait for event | `step.waitForEvent` waits for the matching human signature. |
-| 5 | Sleep and cancel | `step.sleep` creates the cooling period; `cancelOn` matches the revocation. |
-| 6 | Concurrency keys | One executing step per browser session, capped globally. |
-| 7 | Throttling | The acoustic lab may begin three runs per ten seconds. |
-| 8 | Debounce | Consecutive draft events with one permit ID collapse within a two-second window. |
-| 9 | Fan-out | `step.sendEvent` dispatches three separate inspector events. |
-| 10 | Priority | Emergency permits receive a higher queue priority. |
-| 11 | Batching | `batchEvents` receives the three independently inspected stamps and archives them in one durable operation. |
-| 12 | Agent Evals | `group.experiment` chooses a sound recipe variant; `step.score` evaluates it and cloud experiment scores credit the selected variant. |
+| 1 | Durable steps | The order press records a stable serial with `step.run`. |
+| 2 | Fail fast | The reject gate throws `NonRetriableError` for an invalid destination. |
+| 3 | Invoke | `step.invoke` delegates pigment preparation to the mill workflow. |
+| 4 | Wait for event | The control booth waits for an approval event matching the order and session IDs. |
+| 5 | Sleep and cancel | A five-second cooling cycle is implemented with `step.sleep` and matching `cancelOn`. |
+| 6 | Concurrency keys | Execution lanes are keyed by browser session with a global cap. |
+| 7 | Throttling | The pigment mill starts no more than three runs per ten seconds. |
+| 8 | Debounce | The intake scanner collapses repeated drafts for the same order. |
+| 9 | Fan-out | Three separate quality-control runs inspect position, pigment and pixel count. |
+| 10 | Priority | Express orders receive higher queue priority. |
+| 11 | Batching | Three inspection records are combined into a single durable pixel commit. |
+| 12 | Agent Evals | The color laboratory uses `group.experiment`, `step.score` and cloud experiment scoring. |
 
-Realtime reports are isolated by anonymous session UUID. There is no microphone access, payment, or collection of identifying information in the application.
+The orchestration is implemented in [`lib/functions.ts`](lib/functions.ts), the data contract in [`lib/protocol.ts`](lib/protocol.ts), and the animated factory in [`app/factory-scene.tsx`](app/factory-scene.tsx). No camera, microphone, or personal data is required by the factory.
 
 ## Local development
 
@@ -48,14 +42,14 @@ Requires Node.js 24 or later.
 npm ci
 ```
 
-Copy `.env.example` to `.env.local`. Start the two processes in separate terminals.
+Copy `.env.example` to `.env.local`, then start both processes in separate terminals.
 
 ```sh
 npm run dev
 npm run inngest
 ```
 
-Open [the Bureau](http://localhost:3000) and the [local Inngest dashboard](http://localhost:8288). If the SDK is not detected automatically, synchronize `http://localhost:3000/api/inngest` from the dashboard. Cloud Agent Evals visualization requires Inngest Cloud.
+Open [Pixel Factory](http://localhost:3000) and the [local Inngest dashboard](http://localhost:8288). Synchronize `http://localhost:3000/api/inngest` if needed.
 
 ```sh
 npm test
@@ -63,19 +57,10 @@ npm run typecheck
 npm run build
 ```
 
-The four browser journeys passed against the local Inngest Dev Server and again against Inngest Cloud on the public deployment. The cloud experiment recorded both acoustic-compliance and recipe-compliance scores. Four protocol unit tests and the production build also passed.
-
-| Cloud journey | Observed result | Evidence |
-| --- | --- | --- |
-| Normal permit | 12/12, three distinct stamps, sound released once | [Screenshot](docs/demo.png) |
-| Emergency calibration jam | Two attempts, 12/12, sound released once | [Screenshot](docs/calibration-retry.png) |
-| Illegal double squeak | Terminal policy rejection | [Screenshot](docs/denied.png) |
-| Revocation | Permit revoked during the human signature wait | [Screenshot](docs/revoked.png) |
-
 ## Deployment
 
-Deploy the Next.js app to a public HTTPS host. Configure `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` as server environment variables using your Inngest Cloud environment. Leave `INNGEST_DEV` unset. Sync the deployed `/api/inngest` endpoint in the cloud dashboard. Run one normal application on the deployed site, and inspect its actual workflow run before submitting.
+Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on the public host. Leave `INNGEST_DEV` unset. Sync the deployed `/api/inngest` route to Inngest Cloud. Cloud Agent Evals can then record and visualize the selected recipe's score.
 
 ## Credits
 
-Built with Next.js, React, Web Audio, and the Inngest TypeScript SDK. The primitive sequence follows the official Inngest challenge lessons. The rubber duck and workflow scenario are original. MIT license.
+Built with Next.js, React, Canvas 2D and Inngest. The industrial scene, machines and pixel production workflow were created for this entry. MIT license.

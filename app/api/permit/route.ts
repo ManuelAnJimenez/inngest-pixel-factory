@@ -3,7 +3,7 @@ import { inngest } from "@/lib/inngest";
 import { requestSchema } from "@/lib/protocol";
 import { readSession } from "@/lib/session";
 
-const bodySchema = requestSchema.omit({ sessionId: true }).extend({ action: z.enum(["launch", "approve", "cancel"]), burst: z.boolean().optional() });
+const bodySchema = requestSchema.omit({ sessionId: true, submittedAt: true }).extend({ action: z.enum(["launch", "approve", "cancel"]), burst: z.boolean().optional() });
 
 export async function POST(req: Request) {
   const sessionId = await readSession();
@@ -12,14 +12,14 @@ export async function POST(req: Request) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Invalid application" }, { status: 400 });
   const { action, burst, ...rest } = parsed.data;
-  const request = { ...rest, sessionId };
+  const request = { ...rest, sessionId, submittedAt: new Date().toISOString() };
   try {
     if (action === "launch") {
       const copies = burst ? 3 : 1;
-      const result = await inngest.send(Array.from({ length: copies }, (_, index) => ({ id: `${request.requestId}-draft-${index}`, name: "bureau/permit.draft", data: request })));
+      const result = await inngest.send(Array.from({ length: copies }, (_, index) => ({ id: `${request.requestId}-draft-${index}`, name: "pixel/order.draft", data: request })));
       return Response.json({ accepted: true, events: result.ids.length });
     }
-    const name = action === "approve" ? "bureau/permit.approved" : "bureau/permit.revoked";
+    const name = action === "approve" ? "pixel/order.approved" : "pixel/order.cancelled";
     const result = await inngest.send({ id: `${request.requestId}-${action}`, name, data: request });
     return Response.json({ accepted: true, events: result.ids.length });
   } catch (error) {

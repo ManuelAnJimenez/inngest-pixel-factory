@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
 
-export const COOKIE = "boop_session";
+export const COOKIE = "pixel_factory_session";
 
 export async function readSession() {
   const store = await cookies();

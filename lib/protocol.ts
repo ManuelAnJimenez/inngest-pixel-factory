@@ -1,64 +1,72 @@
 import { z } from "zod";
 
+export const CANVAS_SIZE = 32;
+export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/).transform((value) => value.toUpperCase());
 export const requestSchema = z.object({
-  requestId: z.uuid(),
-  sessionId: z.uuid(),
-  priority: z.enum(["standard", "urgent"]),
-  scenario: z.enum(["normal", "jammed", "double"]),
+  requestId: z.uuid(), sessionId: z.uuid(), color: colorSchema,
+  x: z.number().int().min(-1000).max(1000), y: z.number().int().min(-1000).max(1000),
+  priority: z.enum(["standard", "urgent"]), scenario: z.enum(["normal", "jammed", "invalid"]),
+  submittedAt: z.string().datetime(),
 });
-
-export type BoopRequest = z.infer<typeof requestSchema>;
-
+export type PixelRequest = z.infer<typeof requestSchema>;
+export const STAMPS = ["position", "pigment", "single-pixel"] as const;
+export const recipeSchema = z.object({
+  variant: z.enum(["precision", "quantized"]), mixedColor: colorSchema,
+  delta: z.number().nonnegative(), score: z.number().min(0).max(100),
+});
+export const certificateSchema = z.object({
+  serial: z.string(), pixels: z.tuple([z.object({ color: colorSchema,
+    x: z.number().int().min(0).max(CANVAS_SIZE - 1), y: z.number().int().min(0).max(CANVAS_SIZE - 1),
+  })]),
+  recipe: recipeSchema, attempts: z.number().int().positive(), stamps: z.array(z.enum(STAMPS)), elapsedMs: z.number().nonnegative(),
+});
+export type Certificate = z.infer<typeof certificateSchema>;
 export const reportSchema = z.object({
-  requestId: z.uuid(),
-  stage: z.number().int().min(0).max(12),
+  requestId: z.uuid(), stage: z.number().int().min(1).max(12),
   status: z.enum(["working", "waiting", "finished", "denied", "cancelled", "failed"]),
-  message: z.string(),
-  completed: z.array(z.number().int().min(1).max(12)),
-  at: z.string(),
-  certificate: z.object({
-    serial: z.string(),
-    variant: z.enum(["classic", "chirp"]),
-    pitch: z.number(),
-    durationMs: z.number(),
-    stamps: z.array(z.string()),
-    score: z.number(),
-  }).optional(),
+  message: z.string(), completed: z.array(z.number().int().min(1).max(12)), at: z.string(),
+  certificate: certificateSchema.optional(), stamp: z.enum(STAMPS).optional(),
 });
-
 export type Report = z.infer<typeof reportSchema>;
-export type Certificate = NonNullable<Report["certificate"]>;
 
 export const STAGES = [
-  { id: 1, title: "File the paperwork", feature: "Durable steps", detail: "Record the application once, even through retries." },
-  { id: 2, title: "Enforce the one-boop law", feature: "Fail fast", detail: "Reject an illegal double squeak immediately." },
-  { id: 3, title: "Call the acoustic lab", feature: "Invoke", detail: "Delegate calibration to a separate workflow." },
-  { id: 4, title: "Obtain a human signature", feature: "Wait for event", detail: "An authorized human must approve the permit." },
-  { id: 5, title: "Observe a ceremonial delay", feature: "Sleep & cancel", detail: "Wait three seconds; revoke the permit if cancelled." },
-  { id: 6, title: "Assign an inspector lane", feature: "Concurrency keys", detail: "One executing workflow step per browser session." },
-  { id: 7, title: "Protect the squeak lab", feature: "Throttling", detail: "Restrict how often calibration can begin." },
-  { id: 8, title: "Wait for impatient clicking", feature: "Debounce", detail: "Collapse repeated drafts into one application." },
-  { id: 9, title: "Dispatch the rubber inspectors", feature: "Fan-out", detail: "Distribute three independent stamp events." },
-  { id: 10, title: "Process the priority queue", feature: "Priority", detail: "Emergency squeaks move ahead of ordinary requests." },
-  { id: 11, title: "Consolidate the three stamps", feature: "Batching", detail: "One consolidated permit after three distinct records." },
-  { id: 12, title: "Evaluate the sound recipe", feature: "Agent Evals", detail: "Compare two recipes and score duration/pitch compliance." },
+  { id: 1, title: "Order press", feature: "Durable steps", detail: "The production serial is recorded in a durable step.", machine: "press" },
+  { id: 2, title: "Reject gate", feature: "Fail fast", detail: "An out-of-bounds coordinate stops production immediately.", machine: "gate" },
+  { id: 3, title: "Pigment mill", feature: "Invoke", detail: "Delegate pigment preparation to a child workflow.", machine: "mill" },
+  { id: 4, title: "Control booth", feature: "Wait for event", detail: "A real human approval event unlocks the production line.", machine: "booth" },
+  { id: 5, title: "Cooling chamber", feature: "Sleep & cancel", detail: "A durable countdown can be interrupted by cancellation.", machine: "cooler" },
+  { id: 6, title: "Lane sorter", feature: "Concurrency keys", detail: "One executing factory step per browser session.", machine: "sorter" },
+  { id: 7, title: "Smelter queue", feature: "Throttling", detail: "Limit pigment lab starts to three per ten seconds.", machine: "furnace" },
+  { id: 8, title: "Intake scanner", feature: "Debounce", detail: "Three impatient submissions collapse into one order.", machine: "scanner" },
+  { id: 9, title: "Inspection hub", feature: "Fan-out", detail: "Three independent quality-control runs check the pixel.", machine: "hub" },
+  { id: 10, title: "Express rail", feature: "Priority", detail: "Emergency pigment receives higher queue priority.", machine: "rail" },
+  { id: 11, title: "Assembly crane", feature: "Batching", detail: "Gather three inspection records into one pixel commit.", machine: "crane" },
+  { id: 12, title: "Color laboratory", feature: "Agent Evals", detail: "A/B test two pigment recipes and score RGB accuracy.", machine: "lab" },
 ] as const;
+export const FLOW_ORDER = [8, 10, 6, 1, 2, 7, 3, 4, 5, 12, 9, 11] as const;
 
-export function calibrate(variant: Certificate["variant"]) {
-  return variant === "classic" ? { pitch: 500, durationMs: 320 } : { pitch: 610, durationMs: 260 };
+export function inBounds(x: number, y: number) {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < CANVAS_SIZE && y < CANVAS_SIZE;
 }
 
-export function evaluateRecipe(recipe: { pitch: number; durationMs: number }) {
-  const withinPitch = recipe.pitch >= 400 && recipe.pitch <= 700;
-  const withinDuration = recipe.durationMs >= 200 && recipe.durationMs <= 450;
-  const pitchScore = withinPitch ? Math.round(50 * (1 - Math.abs(recipe.pitch - 500) / 300)) : 0;
-  const durationScore = withinDuration ? Math.round(50 * (1 - Math.abs(recipe.durationMs - 320) / 250)) : 0;
-  return pitchScore + durationScore;
+export function rgb(hex: string) {
+  return [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
 }
 
-export const STAMPS = ["acoustic", "rubber", "paperwork"] as const;
+export function calibrate(color: string, variant: Certificate["recipe"]["variant"]) {
+  const channels = rgb(color);
+  const mixed = variant === "precision" ? channels : channels.map((channel) => Math.round(channel / 17) * 17);
+  const mixedColor = `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+  const delta = Math.round(Math.hypot(...channels.map((channel, index) => channel - mixed[index])) * 100) / 100;
+  return { variant, mixedColor, delta, score: Math.round(Math.max(0, 1 - delta / 32) * 100) };
+}
+
+export function correctPigment(targetColor: string, mixedColor: string) {
+  const target = rgb(targetColor), mixed = rgb(mixedColor);
+  const corrected = mixed.map((channel, index) => channel + (target[index] - channel));
+  return `#${corrected.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+}
 
 export function consolidateStamps(stamps: string[]) {
-  const unique = [...new Set(stamps)];
-  return STAMPS.every((stamp) => unique.includes(stamp)) && unique.length === 3;
+  return stamps.length === STAMPS.length && STAMPS.every((stamp) => stamps.includes(stamp));
 }

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./styles.css";
 
 export const metadata: Metadata = {
-  title: "Bureau of the Boop | Permit No. 001",
-  description: "A wildly over-engineered government department that authorizes one tiny rubber duck squeak.",
+  title: "Pixel Factory — One pixel. Twelve machines.",
+  description: "A ridiculous twelve-station industrial workflow to manufacture exactly one pixel, powered by Inngest.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
