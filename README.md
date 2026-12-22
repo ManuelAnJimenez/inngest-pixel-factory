@@ -8,7 +8,9 @@ Created for [Inngest's 12 Days of [weird] Workflows](https://www.inngest.com/12-
 
 **[Play the live public demo](https://inngest-pixel-factory.vercel.app)**
 
-![Pixel Factory, ready to take an order](docs/order.jpg)
+![23-second tour of a real Pixel Factory order, from choosing a pigment to delivering one inspected pixel](docs/factory-tour.gif)
+
+*A real production run on Inngest Cloud, condensed to 23 seconds. [View the factory at full size](docs/order.jpg).*
 
 ## Try the factory
 
