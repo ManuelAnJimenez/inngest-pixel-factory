@@ -6,11 +6,13 @@ The Bureau is a fictional municipal agency that demands a full workflow before g
 
 Created for the [12 Days of [weird] Workflows build-a-thon](https://www.inngest.com/12-days-of-workflows).
 
-![A completed permit with all twelve mechanisms received from the local Inngest dev server](docs/demo.png)
+**[Live public demo](https://inngest-boop-bureau.vercel.app)**
+
+![A completed permit with all twelve mechanisms received from Inngest Cloud](docs/demo.png)
 
 ## Try the bureau
 
-- File a normal permit with three impatient submissions enabled. Sign when requested, wait for the completed permit, then release the sound.
+- File a normal permit with three impatient submissions enabled. Sign when requested, wait for the completed permit, then release the sound. The final inspector batch can take up to 30 seconds.
 - Select **Calibration jam** for a deliberately injected temporary error that the real Inngest retry machinery recovers from.
 - Select **Illegal double squeak** to observe a terminal policy rejection.
 - Revoke a permit during signature or cooling-off. The cancellation event stops the parent workflow.
@@ -61,7 +63,7 @@ npm run typecheck
 npm run build
 ```
 
-The four browser journeys were exercised against the local Inngest Dev Server: a normal request completed all 12 stages, a temporary calibration failure retried successfully and completed all 12, an illegal double squeak was rejected, and revocation stopped the active permit. Four protocol unit tests and the production build also passed.
+The four browser journeys were exercised against the local Inngest Dev Server: a normal request completed all 12 stages, a temporary calibration failure retried successfully and completed all 12, an illegal double squeak was rejected, and revocation stopped the active permit. Four protocol unit tests and the production build also passed. The normal permit was independently verified on the public deployment against Inngest Cloud, where the real experiment recorded both acoustic-compliance and recipe-compliance scores.
 
 ## Deployment
 
