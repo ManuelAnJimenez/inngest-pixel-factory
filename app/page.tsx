@@ -64,13 +64,18 @@ function Factory({ sessionId }: { sessionId: string }) {
   const [elapsed, setElapsed] = useState(0);
   const [started, setStarted] = useState(0);
   const [draftCount, setDraftCount] = useState(0);
+  const [connectionEpoch, setConnectionEpoch] = useState(0);
+  const [checkingConnection, setCheckingConnection] = useState(false);
   const current = useRef<Job | null>(null);
   const lastStatus = useRef<Status>("idle");
   const seen = useRef(new Set<string>());
   const journalBody = useRef<HTMLDivElement>(null);
+  const pendingProbe = useRef<{ requestId: string; resolve: (received: boolean) => void } | null>(null);
+  const connectionRef = useRef("");
+  const lastLiveReport = useRef(0);
 
   const { connectionStatus, messages } = useRealtime({
-    channel: factoryChannel({ sessionId }), topics: ["report"] as const, autoCloseOnTerminal: false,
+    channel: factoryChannel({ sessionId }), topics: ["report", "probe"] as const, key: String(connectionEpoch), autoCloseOnTerminal: false,
     pauseOnHidden: false, historyLimit: 120, bufferInterval: 80,
     token: async () => {
       const response = await fetch("/api/token", { method: "POST" });
@@ -78,6 +83,11 @@ function Factory({ sessionId }: { sessionId: string }) {
       return response.json();
     },
   });
+  useEffect(() => { connectionRef.current = connectionStatus; }, [connectionStatus]);
+  const probe = messages.byTopic.probe?.data;
+  useEffect(() => {
+    if (probe && pendingProbe.current?.requestId === probe.requestId) pendingProbe.current.resolve(true);
+  }, [probe]);
 
   useEffect(() => {
     if (!current.current) return;
@@ -92,6 +102,7 @@ function Factory({ sessionId }: { sessionId: string }) {
       return [report];
     });
     if (!reports.length) return;
+    lastLiveReport.current = Date.now();
     setJournal((old) => [...old, ...reports]);
     setCompleted((old) => [...new Set([...old, ...reports.flatMap((item) => item.completed)])]);
     setInspections((old) => [...new Set([...old, ...reports.flatMap((item) => item.stamp ? [item.stamp] : []), ...reports.flatMap((item) => item.certificate?.stamps ?? [])])]);
@@ -110,11 +121,13 @@ function Factory({ sessionId }: { sessionId: string }) {
   const mixedColor = certificate?.pixels[0].color ?? journal.findLast((entry) => entry.recipe)?.recipe?.mixedColor ?? color;
   const jam = lastMessage?.includes("FURNACE JAM") ?? false;
   const step = status === "idle" ? 0 : status === "finished" ? 4 : status === "waiting" && !approvalSent ? 2 : approvalSent || completed.includes(4) ? 3 : 1;
-  const hint = status === "idle" ? "Pick a color and a spot on the canvas, then start the line."
+  const stalled = active && status === "working" && !checkingConnection && started > 0 && started + elapsed - lastLiveReport.current > 35_000;
+  const hint = checkingConnection ? "Confirming that the browser receives live reports before opening your order."
+    : status === "idle" ? "Pick a color and a spot on the canvas, then start the line."
     : status === "waiting" && !approvalSent ? "The line is waiting for you. Authorize within 3 minutes."
     : status === "finished" ? "Your pixel is on the canvas."
     : isTerminal(status) ? lastMessage ?? statusLabel[status]
-    : "Working. Some stations take about 10 seconds to report back.";
+    : stalled ? "No recent live report. Reconnect the feed or start a fresh order." : "Working. Some stations take about 10 seconds to report back.";
   useEffect(() => { if (journalBody.current) journalBody.current.scrollTop = journalBody.current.scrollHeight; }, [journal]);
   useEffect(() => {
     if (!active || !started) return;
@@ -140,11 +153,43 @@ function Factory({ sessionId }: { sessionId: string }) {
     } finally { setBusy(false); }
   }
 
-  function launch() {
+  async function confirmLiveConnection(job: Job) {
+    const requestId = crypto.randomUUID();
+    const received = new Promise<boolean>((resolve) => {
+      pendingProbe.current = { requestId, resolve };
+    });
+    const timer = setTimeout(() => pendingProbe.current?.requestId === requestId && pendingProbe.current.resolve(false), 6000);
+    void fetch("/api/permit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...job, requestId, action: "probe" }) })
+      .then((response) => { if (!response.ok && pendingProbe.current?.requestId === requestId) pendingProbe.current.resolve(false); })
+      .catch(() => { if (pendingProbe.current?.requestId === requestId) pendingProbe.current.resolve(false); });
+    const result = await received;
+    clearTimeout(timer);
+    if (pendingProbe.current?.requestId === requestId) pendingProbe.current = null;
+    return result;
+  }
+
+  async function launch() {
     const job: Job = { requestId: crypto.randomUUID(), color, x: mode === "invalid" ? 32 : target.x, y: target.y, scenario: mode, priority };
     current.current = job; seen.current.clear(); lastStatus.current = "working";
     setStage(8); setStatus("working"); setCompleted([]); setInspections([]); setJournal([]); setCertificate(undefined);
-    setApprovalSent(false); setCancelSent(false); setElapsed(0); setStarted(Date.now()); setDraftCount(0);
+    setApprovalSent(false); setCancelSent(false); setElapsed(0); setStarted(0); setDraftCount(0);
+    setBusy(true); setProblem(""); setCheckingConnection(true);
+    let confirmed = await confirmLiveConnection(job);
+    if (!confirmed) {
+      setConnectionEpoch((previous) => previous + 1);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      for (let i = 0; i < 20 && connectionRef.current !== "open"; i++) await new Promise((resolve) => setTimeout(resolve, 250));
+      confirmed = await confirmLiveConnection(job);
+    }
+    setCheckingConnection(false);
+    if (!confirmed) {
+      setBusy(false); setStatus("failed"); lastStatus.current = "failed";
+      setProblem("The live connection could not be confirmed. No order was submitted. Please try again.");
+      return;
+    }
+    const startTime = Date.now();
+    lastLiveReport.current = startTime;
+    setStarted(startTime);
     void action("launch", job);
   }
 
@@ -170,12 +215,13 @@ function Factory({ sessionId }: { sessionId: string }) {
 
     <section className={`order-bar ${status}`} aria-label="Your order">
       <ol className="steps">{["Choose", "Order", "Authorize", "Collect"].map((label, index) => <li key={label} className={index < step ? "done" : index === step && !["denied", "cancelled", "failed"].includes(status) ? "current" : ""} aria-current={index === step ? "step" : undefined}><i>{index + 1}</i>{label}</li>)}</ol>
-      <p className="order-hint" role="status"><b>{statusLabel[status]}{started > 0 && status !== "idle" ? ` · ${(elapsed / 1000).toFixed(0)}s` : ""}</b>{!connected ? "Waiting for the live Inngest connection." : hint}</p>
+      <p className="order-hint" role="status"><b>{checkingConnection ? "Checking live connection" : statusLabel[status]}{started > 0 && status !== "idle" ? ` · ${(elapsed / 1000).toFixed(0)}s` : ""}</b>{!connected ? "Waiting for the live Inngest connection." : hint}</p>
       <div className="order-actions">
         {!active && <button className="primary" disabled={!connected || busy} onClick={launch}>{status === "idle" ? "Manufacture one pixel" : "Start another pixel"}</button>}
         {status === "waiting" && <button className="primary approval" disabled={approvalSent || busy} onClick={() => current.current && action("approve", current.current)}>{approvalSent ? "Approval sent" : "Authorize production"}</button>}
-        {active && status !== "waiting" && <button className="primary" disabled><span className="spinner"/>In production</button>}
+        {active && status !== "waiting" && !stalled && <button className="primary" disabled><span className="spinner"/>In production</button>}
         {canCancel && <button className="stop" disabled={cancelSent || busy} onClick={() => current.current && action("cancel", current.current)}>Emergency stop</button>}
+        {stalled && <><button className="primary" onClick={() => { setConnectionEpoch((previous) => previous + 1); lastLiveReport.current = Date.now(); }}>Reconnect updates</button><button className="stop" onClick={() => { current.current = null; lastStatus.current = "failed"; setStatus("failed"); setProblem("Stopped watching the previous order. It may still be processing; you can start another pixel."); }}>Start over</button></>}
       </div>
       {problem && <div className="error" role="alert">{problem}</div>}
     </section>

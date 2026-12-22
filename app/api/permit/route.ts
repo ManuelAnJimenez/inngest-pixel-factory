@@ -2,8 +2,9 @@ import { z } from "zod";
 import { inngest } from "@/lib/inngest";
 import { requestSchema } from "@/lib/protocol";
 import { readSession } from "@/lib/session";
+import { factoryChannel } from "@/lib/channel";
 
-const bodySchema = requestSchema.omit({ sessionId: true, submittedAt: true }).extend({ action: z.enum(["launch", "approve", "cancel"]), burst: z.boolean().optional() });
+const bodySchema = requestSchema.omit({ sessionId: true, submittedAt: true }).extend({ action: z.enum(["probe", "launch", "approve", "cancel"]), burst: z.boolean().optional() });
 
 export async function POST(req: Request) {
   const sessionId = await readSession();
@@ -14,6 +15,10 @@ export async function POST(req: Request) {
   const { action, burst, ...rest } = parsed.data;
   const request = { ...rest, sessionId, submittedAt: new Date().toISOString() };
   try {
+    if (action === "probe") {
+      await inngest.realtime.publish(factoryChannel({ sessionId }).probe, { requestId: request.requestId });
+      return Response.json({ accepted: true });
+    }
     if (action === "launch") {
       const copies = burst ? 3 : 1;
       const result = await inngest.send(Array.from({ length: copies }, (_, index) => ({ id: `${request.requestId}-draft-${index}`, name: "pixel/order.draft", data: request })));
