@@ -259,9 +259,17 @@ function paint(ctx: CanvasRenderingContext2D, view: View, tick: number, cargo: n
 
 export function FactoryScene(view: View) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const current = useRef(view);
   const [selected, setSelected] = useState<number | null>(null);
   useEffect(() => { current.current = view; }, [view]);
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const station = route.find((item) => item.id === view.stage);
+    if (!scroller || !station || selected !== null || scroller.scrollWidth <= scroller.clientWidth) return;
+    const left = station.x / W * scroller.scrollWidth - scroller.clientWidth / 2;
+    scroller.scrollTo({ left, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }, [view.stage, selected]);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -288,10 +296,11 @@ export function FactoryScene(view: View) {
 
   const detail = STAGES.find((item) => item.id === (selected ?? view.stage));
   return <div>
-    <div className="factory-map">
+    <div className="factory-map" ref={scrollRef}><div className="factory-map-inner">
       <canvas ref={ref} width={W * 2} height={H * 2} aria-label="Animated twelve-station factory, tracking actual workflow reports" />
       {route.map((item) => <button key={item.id} type="button" className="station-hit" style={{ left: `${(item.x - 110) / W * 100}%`, top: `${(item.y - 86) / H * 100}%`, width: `${220 / W * 100}%`, height: `${175 / H * 100}%` }} title={STAGES.find((stage) => stage.id === item.id)?.detail} aria-label={`Inspect ${STAGES.find((stage) => stage.id === item.id)?.title}`} onClick={() => setSelected(item.id)} />)}
-    </div>
+    </div></div>
+    <p className="map-swipe">Swipe the factory floor to explore all twelve stations.</p>
     <div className="station-detail" aria-live="polite"><span className="station-detail-id">{detail ? String(detail.id).padStart(2, "0") : "—"}</span><div><strong>{detail ? detail.title : "Explore a station"}</strong><span>{detail ? detail.detail : "Select any machine to see its workflow primitive."}</span></div>{selected !== null && <button onClick={() => setSelected(null)}>Follow live</button>}</div>
   </div>;
 }
