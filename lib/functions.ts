@@ -9,7 +9,7 @@ const names = {
   inspection: "pixel/inspection.requested", inspected: "pixel/inspection.completed",
 } as const;
 
-function report(request: PixelRequest, stage: number, status: Report["status"], message: string, completed: number[], extra: Pick<Report, "certificate" | "stamp"> = {}): Report {
+function report(request: PixelRequest, stage: number, status: Report["status"], message: string, completed: number[], extra: Pick<Report, "certificate" | "stamp" | "recipe"> = {}): Report {
   return { requestId: request.requestId, stage, status, message, completed, at: new Date().toISOString(), ...extra };
 }
 
@@ -103,7 +103,7 @@ export const production = inngest.createFunction(
       await inngest.score.experiment({ name: "pigment-recipe-accuracy", value: result.score / 100, experiment: experimentRef });
     }
     done.push(12);
-    await step.realtime.publish("recipe-tested", channel.report, report(request, 12, "working", `The ${variant} recipe won the coin toss: you ordered ${request.color}, the lab delivered ${result.mixedColor} (${result.score}/100). No refunds.`, [...done]));
+    await step.realtime.publish("recipe-tested", channel.report, report(request, 12, "working", `The ${variant} recipe won the coin toss: you ordered ${request.color}, the lab delivered ${result.mixedColor} (${result.score}/100). No refunds.`, [...done], { recipe: result }));
 
     const candidate = { serial, pixels: [{ color: result.mixedColor, x: request.x, y: request.y }], recipe: result, attempts: pigment.attempts, stamps: [], elapsedMs: 0 } satisfies Certificate;
     await step.realtime.publish("inspection-dispatched", channel.report, report(request, 9, "working", "Three inspectors dispatched: position, pigment and a specialist who counts to one.", [...done]));
@@ -123,7 +123,8 @@ export const qualityControl = inngest.createFunction(
     const stamp = event.data.stamp as Certificate["stamps"][number];
     const inspection = await step.run("inspect-one-property", () => {
       const [pixel] = candidate.pixels;
-      const tests = { position: inBounds(pixel.x, pixel.y) && pixel.x === request.x && pixel.y === request.y, pigment: pixel.color === candidate.recipe.mixedColor, "single-pixel": candidate.pixels.length === 1 };
+      const expected = calibrate(request.color, candidate.recipe.variant);
+      const tests = { position: inBounds(pixel.x, pixel.y) && pixel.x === request.x && pixel.y === request.y, pigment: pixel.color === expected.mixedColor && candidate.recipe.mixedColor === expected.mixedColor && candidate.recipe.score === expected.score && candidate.recipe.delta === expected.delta, "single-pixel": candidate.pixels.length === 1 };
       if (!STAMPS.includes(stamp) || !tests[stamp]) throw new NonRetriableError("Quality-control rejection");
       return { stamp, accepted: true };
     });
@@ -139,9 +140,13 @@ export const assembly = inngest.createFunction(
   async ({ events, step }) => {
     const initial = events[0].data;
     const request = requestSchema.parse(initial);
+    const stamps = events.map((item) => item.data.stamp);
+    if (!consolidateStamps(stamps)) {
+      await step.realtime.publish("incomplete-batch", factoryChannel({ sessionId: request.sessionId }).report,
+        report(request, 11, "failed", "The inspection batch closed without three distinct checks. No pixel was painted. Start another order.", initial.completed));
+      throw new NonRetriableError("Incomplete inspection batch");
+    }
     const certificate = await step.run("commit-single-pixel", () => {
-      const stamps = events.map((item) => item.data.stamp);
-      if (!consolidateStamps(stamps)) throw new NonRetriableError("Incomplete inspection batch");
       return certificateSchema.parse({ ...initial.candidate, stamps, elapsedMs: Math.max(0, Date.now() - Date.parse(request.submittedAt)) });
     });
     await step.realtime.publish("pixel-committed", factoryChannel({ sessionId: request.sessionId }).report,

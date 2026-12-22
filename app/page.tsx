@@ -107,6 +107,7 @@ function Factory({ sessionId }: { sessionId: string }) {
   const connected = connectionStatus === "open";
   const canCancel = active && (status === "waiting" || stage === 5);
   const lastMessage = journal.at(-1)?.message;
+  const mixedColor = certificate?.pixels[0].color ?? journal.findLast((entry) => entry.recipe)?.recipe?.mixedColor ?? color;
   const jam = lastMessage?.includes("FURNACE JAM") ?? false;
   const step = status === "idle" ? 0 : status === "finished" ? 4 : status === "waiting" && !approvalSent ? 2 : approvalSent || completed.includes(4) ? 3 : 1;
   const hint = status === "idle" ? "Pick a color and a spot on the canvas, then start the line."
@@ -196,7 +197,7 @@ function Factory({ sessionId }: { sessionId: string }) {
       <section className="panel factory-panel">
         <div className="panel-heading"><div><h2>Production line</h2></div><div className="factory-progress"><b>{completed.length}/12</b><span>STATIONS</span></div></div>
         <div className="progress"><span style={{ width: `${completed.length / 12 * 100}%` }}/></div>
-        <FactoryScene stage={stage} completed={completed} color={color} status={status} jam={jam}/>
+        <FactoryScene stage={stage} completed={completed} color={mixedColor} status={status} jam={jam}/>
         <div className={`live-banner ${status}`}><span className="live-marker"/><div><strong>{status === "idle" ? "Factory standing by" : STAGES.find((item) => item.id === stage)?.title ?? statusLabel[status]}</strong><p>{lastMessage ?? "Start the line and watch real Inngest events move your pixel from machine to machine."}</p></div></div>
       </section>
     </div>

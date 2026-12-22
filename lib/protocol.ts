@@ -25,7 +25,7 @@ export const reportSchema = z.object({
   requestId: z.uuid(), stage: z.number().int().min(1).max(12),
   status: z.enum(["working", "waiting", "finished", "denied", "cancelled", "failed"]),
   message: z.string(), completed: z.array(z.number().int().min(1).max(12)), at: z.string(),
-  certificate: certificateSchema.optional(), stamp: z.enum(STAMPS).optional(),
+  certificate: certificateSchema.optional(), stamp: z.enum(STAMPS).optional(), recipe: recipeSchema.optional(),
 });
 export type Report = z.infer<typeof reportSchema>;
 
