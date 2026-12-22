@@ -131,6 +131,7 @@ function Factory({ sessionId }: { sessionId: string }) {
 
   const active = status === "working" || status === "waiting";
   const connected = connectionStatus === "open";
+  const needsApproval = status === "waiting" && !approvalSent && !cancelSent;
   const canCancel = active && (status === "waiting" || stage === 5);
   const lastMessage = journal.at(-1)?.message;
   const mixedColor = certificate?.pixels[0].color ?? journal.findLast((entry) => entry.recipe)?.recipe?.mixedColor ?? color;
@@ -139,7 +140,8 @@ function Factory({ sessionId }: { sessionId: string }) {
   const stalled = active && status === "working" && !checkingConnection && started > 0 && started + elapsed - lastLiveReport.current > 35_000;
   const hint = checkingConnection ? "Confirming that the browser receives live reports before opening your order."
     : status === "idle" ? "Pick a color and a spot on the canvas, then start the line."
-    : status === "waiting" && !approvalSent ? "The line is waiting for you. Authorize within 3 minutes."
+    : needsApproval ? "Control booth is paused. Click Authorize production to continue within 3 minutes."
+    : status === "waiting" && approvalSent ? "Signature sent. Waiting for the control booth to resume."
     : status === "finished" ? "Your pixel is on the canvas."
     : isTerminal(status) ? lastMessage ?? statusLabel[status]
     : stalled ? "No recent live report. Reconnect the feed or start a fresh order." : "Working. Some stations take about 10 seconds to report back.";
@@ -216,6 +218,9 @@ function Factory({ sessionId }: { sessionId: string }) {
   }
   function resetTarget(next: { x: number; y: number }) { resetForNewOrder(); setTarget(next); }
   function chooseColor(next: string) { resetForNewOrder(); setColor(next.toUpperCase()); }
+  function approveOrder() {
+    if (needsApproval && !busy && current.current) void action("approve", current.current);
+  }
 
   return <main className="shell" style={{ "--selected-color": color } as CSSProperties}>
     <header className="topbar">
@@ -228,12 +233,12 @@ function Factory({ sessionId }: { sessionId: string }) {
       <OutputMonitor certificate={certificate} target={target} setTarget={resetTarget} locked={active} color={color} />
     </section>
 
-    <section className={`order-bar ${status}`} aria-label="Your order">
+    <section className={`order-bar ${status}${needsApproval ? " needs-approval" : ""}`} aria-label="Your order">
       <ol className="steps">{["Choose", "Order", "Authorize", "Collect"].map((label, index) => <li key={label} className={index < step ? "done" : index === step && !["denied", "cancelled", "failed"].includes(status) ? "current" : ""} aria-current={index === step ? "step" : undefined}><i>{index + 1}</i>{label}</li>)}</ol>
       <p className="order-hint" role="status"><b>{checkingConnection ? "Checking live connection" : statusLabel[status]}{started > 0 && status !== "idle" ? ` · ${(elapsed / 1000).toFixed(0)}s` : ""}</b>{!connected ? "Waiting for the live Inngest connection." : hint}</p>
       <div className="order-actions">
         {!active && <button className="primary" disabled={!connected || busy} onClick={launch}>{status === "idle" ? "Manufacture one pixel" : "Start another pixel"}</button>}
-        {status === "waiting" && <button className="primary approval" disabled={approvalSent || busy} onClick={() => current.current && action("approve", current.current)}>{approvalSent ? "Approval sent" : "Authorize production"}</button>}
+        {status === "waiting" && <button className="primary approval" disabled={!needsApproval || busy} onClick={approveOrder}>{approvalSent ? "Approval sent" : "Authorize production"}</button>}
         {active && status !== "waiting" && !stalled && <button className="primary" disabled><span className="spinner"/>In production</button>}
         {canCancel && <button className="stop" disabled={cancelSent || busy} onClick={() => current.current && action("cancel", current.current)}>Emergency stop</button>}
         {stalled && <><button className="primary" onClick={() => { setConnectionEpoch((previous) => previous + 1); lastLiveReport.current = Date.now(); }}>Reconnect updates</button><button className="stop" onClick={() => { current.current = null; lastStatus.current = "failed"; setStatus("failed"); setProblem("Stopped watching the previous order. It may still be processing; you can start another pixel."); }}>Start over</button></>}
@@ -261,7 +266,7 @@ function Factory({ sessionId }: { sessionId: string }) {
       <section className="panel factory-panel">
         <div className="panel-heading"><div><h2>Production line</h2></div><div className="factory-progress"><b>{completed.length}/12</b><span>STATIONS</span></div></div>
         <div className="progress"><span style={{ width: `${completed.length / 12 * 100}%` }}/></div>
-        <FactoryScene stage={stage} completed={completed} color={mixedColor} status={status} jam={jam}/>
+        <FactoryScene stage={stage} completed={completed} color={mixedColor} status={status} jam={jam} approvalAction={needsApproval ? { disabled: busy, onApprove: approveOrder } : undefined}/>
         <div className={`live-banner ${status}`}><span className="live-marker"/><div><strong>{status === "idle" ? "Factory standing by" : STAGES.find((item) => item.id === stage)?.title ?? statusLabel[status]}</strong><p>{lastMessage ?? "Start the line and watch real Inngest events move your pixel from machine to machine."}</p></div></div>
       </section>
     </div>

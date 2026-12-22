@@ -5,6 +5,7 @@ import { FLOW_ORDER, STAGES, type Report } from "@/lib/protocol";
 
 type Point = [number, number];
 type View = { stage: number; completed: number[]; color: string; status: Report["status"] | "idle"; jam: boolean };
+type SceneProps = View & { approvalAction?: { disabled: boolean; onApprove: () => void } };
 const W = 1160;
 const H = 634;
 const route = FLOW_ORDER.map((id, index) => {
@@ -257,7 +258,7 @@ function paint(ctx: CanvasRenderingContext2D, view: View, tick: number, cargo: n
   ctx.textAlign = "right"; ctx.fillStyle = "#75d9b1"; ctx.fillText("LIVE / EVENT-DRIVEN", W - 37, 30);
 }
 
-export function FactoryScene(view: View) {
+export function FactoryScene(view: SceneProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const current = useRef(view);
@@ -298,7 +299,11 @@ export function FactoryScene(view: View) {
   return <div>
     <div className="factory-map" ref={scrollRef}><div className="factory-map-inner">
       <canvas ref={ref} width={W * 2} height={H * 2} aria-label="Animated twelve-station factory, tracking actual workflow reports" />
-      {route.map((item) => <button key={item.id} type="button" className="station-hit" style={{ left: `${(item.x - 110) / W * 100}%`, top: `${(item.y - 86) / H * 100}%`, width: `${220 / W * 100}%`, height: `${175 / H * 100}%` }} title={STAGES.find((stage) => stage.id === item.id)?.detail} aria-label={`Inspect ${STAGES.find((stage) => stage.id === item.id)?.title}`} onClick={() => setSelected(item.id)} />)}
+      {route.map((item) => <button key={item.id} type="button" className={`station-hit${item.id === 4 && view.approvalAction ? " awaiting-approval" : ""}`} style={{ left: `${(item.x - 110) / W * 100}%`, top: `${(item.y - 86) / H * 100}%`, width: `${220 / W * 100}%`, height: `${175 / H * 100}%` }} title={STAGES.find((stage) => stage.id === item.id)?.detail} aria-label={`Inspect ${STAGES.find((stage) => stage.id === item.id)?.title}`} onClick={() => setSelected(item.id)} />)}
+      {view.approvalAction && route.filter((item) => item.id === 4).map((item) =>
+        <button key={item.id} type="button" className="station-approval" style={{ left: `${item.x / W * 100}%`, top: `${(item.y - 72) / H * 100}%` }} aria-label="Authorize here at the control booth" disabled={view.approvalAction?.disabled} onClick={view.approvalAction?.onApprove}>
+          <span aria-hidden="true">!</span> Authorize here
+        </button>)}
     </div></div>
     <p className="map-swipe">Swipe the factory floor to explore all twelve stations.</p>
     <div className="station-detail" aria-live="polite"><span className="station-detail-id">{detail ? String(detail.id).padStart(2, "0") : "—"}</span><div><strong>{detail ? detail.title : "Explore a station"}</strong><span>{detail ? detail.detail : "Select any machine to see its workflow primitive."}</span></div>{selected !== null && <button onClick={() => setSelected(null)}>Follow live</button>}</div>
