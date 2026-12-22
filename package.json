@@ -1,0 +1,32 @@
+{
+  "name": "inngest-boop-bureau",
+  "version": "1.0.0",
+  "description": "A bureaucratic workflow for one rubber duck squeak",
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/protocol.test.ts",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit",
+    "inngest": "inngest-cli dev -u http://localhost:3000/api/inngest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "inngest": "^4.28.1",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "inngest-cli": "^1.59.0",
+    "typescript": "^7.1.2"
+  },
+  "private": true
+}
