@@ -59,6 +59,7 @@ function Bureau({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const current = useRef("");
   const lastReport = useRef("");
+  const journalBody = useRef<HTMLDivElement>(null);
 
   const { connectionStatus, messages } = useRealtime({
     channel: bureauChannel({ sessionId }),
@@ -84,6 +85,10 @@ function Bureau({ sessionId }: { sessionId: string }) {
     if (latest.certificate) setCertificate(latest.certificate);
     setBusy(false);
   }, [latest]);
+
+  useEffect(() => {
+    if (journalBody.current) journalBody.current.scrollTop = journalBody.current.scrollHeight;
+  }, [journal]);
 
   const active = status === "working" || status === "waiting";
   const connected = connectionStatus === "open";
@@ -138,7 +143,7 @@ function Bureau({ sessionId }: { sessionId: string }) {
       <div className="topright"><span className={`connection ${connected ? "online" : ""}`}><i />{connected ? "INNGEST LIVE" : connectionStatus === "connecting" ? "CONNECTING" : "OFFLINE"}</span><a href="https://www.inngest.com/12-days-of-workflows" target="_blank" rel="noreferrer">About the challenge ↗</a></div>
     </header>
     <section className="hero">
-      <div className="hero-copy"><div className="eyebrow">OFFICIAL PERMIT APPLICATION &nbsp; · &nbsp; FORM BP-001</div><h1>One tiny squeak.<br /><em>Twelve departments.</em></h1><p>Our rubber officer needs a permit to squeak. Test the entire ridiculous process, powered by twelve real Inngest workflow mechanisms.</p><div className="hero-info"><span><b>{completed.length.toString().padStart(2, "0")}</b> / 12 mechanisms completed</span><span className="separator" /><span><b>01</b> authorized squeak</span></div></div>
+      <div className="hero-copy"><div className="eyebrow">OFFICIAL PERMIT APPLICATION &nbsp; · &nbsp; FORM BP-001</div><h1>One tiny squeak.<br /><em>Twelve departments.</em></h1><p>Our rubber officer needs a permit to squeak. Test the entire ridiculous process, powered by twelve real Inngest workflow mechanisms.</p><div className="hero-info"><span><b>{completed.length.toString().padStart(2, "0")}</b> / 12 mechanisms completed</span><span className="separator" /><span><b>{certificate ? "01" : "00"}</b> authorized squeaks</span></div></div>
       <Duck approved={status === "finished"} />
     </section>
     <div className="workspace">
@@ -166,7 +171,7 @@ function Bureau({ sessionId }: { sessionId: string }) {
       </section>
     </div>
     <div className="bottom-grid">
-      <section className="card journal"><div className="card-heading"><div><span className="eyebrow">RECEIVED FROM INNGEST</span><h2>Department log</h2></div><span className="counter">{journal.length} MESSAGES</span></div><div className="journal-body" aria-live="polite">{journal.length === 0 ? <p className="empty">Your application history will appear here when the workflow starts.</p> : journal.map((item, i) => <div className="journal-row" key={`${i}-${item.at}`}><time>{new Date(item.at).toLocaleTimeString([], { hour12: false })}</time><span className={`log-marker ${item.status}`} /><span>{item.message}</span></div>)}</div></section>
+      <section className="card journal"><div className="card-heading"><div><span className="eyebrow">RECEIVED FROM INNGEST</span><h2>Department log</h2></div><span className="counter">{journal.length} MESSAGES</span></div><div className="journal-body" ref={journalBody} aria-live="polite">{journal.length === 0 ? <p className="empty">Your application history will appear here when the workflow starts.</p> : journal.map((item, i) => <div className="journal-row" key={`${i}-${item.at}`}><time>{new Date(item.at).toLocaleTimeString([], { hour12: false })}</time><span className={`log-marker ${item.status}`} /><span>{item.message}</span></div>)}</div></section>
       <section className={`card certificate ${certificate ? "cert-issued" : ""}`}><div className="card-heading"><div><span className="eyebrow">FINAL DOCUMENT</span><h2>Acoustic permit</h2></div><div className="certificate-seal">BOOP<br />★</div></div>{certificate ? <><div className="cert-serial">{certificate.serial}</div><div className="cert-data"><span>Recipe <b>{certificate.variant}</b></span><span>Score <b>{certificate.score}/100</b></span><span>Length <b>{certificate.durationMs}ms</b></span><span>Pitch <b>{certificate.pitch}Hz</b></span></div><p>Verified by {certificate.stamps.length} distinct inspectors. One squeak approved.</p><button className="primary" onClick={release} disabled={hasSqueaked}>{hasSqueaked ? "Squeak released ✓" : "Release your squeak"}<span>♪</span></button></> : <div className="cert-blank"><span>▧</span><p>No permit issued. Await all twelve approvals.</p></div>}</section>
     </div>
     <footer><span>2026 • The Bureau of the Boop • Fictional department, real workflow.</span><span>Built with Inngest · 12 Days of [weird] Workflows</span></footer>

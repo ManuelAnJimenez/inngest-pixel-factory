@@ -6,6 +6,8 @@ The Bureau is a fictional municipal agency that demands a full workflow before g
 
 Created for the [12 Days of [weird] Workflows build-a-thon](https://www.inngest.com/12-days-of-workflows).
 
+![A completed permit with all twelve mechanisms received from the local Inngest dev server](docs/demo.png)
+
 ## Try the bureau
 
 - File a normal permit with three impatient submissions enabled. Sign when requested, wait for the completed permit, then release the sound.
@@ -58,6 +60,8 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+The four browser journeys were exercised against the local Inngest Dev Server: a normal request completed all 12 stages, a temporary calibration failure retried successfully and completed all 12, an illegal double squeak was rejected, and revocation stopped the active permit. Four protocol unit tests and the production build also passed.
 
 ## Deployment
 
