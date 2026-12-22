@@ -1,7 +1,7 @@
 import { experiment, NonRetriableError, RetryAfterError } from "inngest";
 import { inngest } from "./inngest";
 import { factoryChannel } from "./channel";
-import { calibrate, certificateSchema, consolidateStamps, correctPigment, inBounds, requestSchema, STAMPS, type Certificate, type PixelRequest, type Report } from "./protocol";
+import { calibrate, certificateSchema, consolidateStamps, inBounds, requestSchema, STAMPS, type Certificate, type PixelRequest, type Report } from "./protocol";
 
 const names = {
   draft: "pixel/order.draft", order: "pixel/order.created", pigment: "pixel/pigment.prepare",
@@ -66,28 +66,28 @@ export const production = inngest.createFunction(
     await step.realtime.publish("lane-assigned", channel.report, report(request, 6, "working", "Lane sorter assigned this browser session its own execution lane.", [...done]));
     const serial = await step.run("press-order-serial", () => `PX-${request.requestId.slice(0, 8).toUpperCase()}`);
     done.push(1);
-    await step.realtime.publish("order-pressed", channel.report, report(request, 1, "working", `${serial} pressed into the durable registry.`, [...done]));
+    await step.realtime.publish("order-pressed", channel.report, report(request, 1, "working", `${serial} pressed into the durable registry. It is very proud.`, [...done]));
 
     await step.run("validate-target-coordinate", () => {
       if (!inBounds(request.x, request.y)) throw new NonRetriableError("Destination coordinate is outside the 32 × 32 canvas");
       return { x: request.x, y: request.y, pixels: 1 };
     });
     done.push(2);
-    await step.realtime.publish("reject-gate-passed", channel.report, report(request, 2, "working", `Coordinate (${request.x}, ${request.y}) is valid. Exactly one pixel authorized for production.`, [...done]));
+    await step.realtime.publish("reject-gate-passed", channel.report, report(request, 2, "working", `Coordinate (${request.x}, ${request.y}) is valid. Exactly one pixel authorized. Not two.`, [...done]));
 
     const pigment = await step.invoke("prepare-pigment", { function: pigmentMill, data: request });
     done.push(7, 3);
     await step.realtime.publish("pigment-ready", channel.report, report(request, 3, "working", `${pigment.batchId} mixed in ${pigment.attempts} attempt${pigment.attempts === 1 ? "" : "s"}.`, [...done]));
     const [approval] = await Promise.all([
       step.waitForEvent("wait-operator-approval", { event: names.approved, if: "async.data.requestId == event.data.requestId && async.data.sessionId == event.data.sessionId", timeout: "3m" }),
-      step.realtime.publish("operator-required", channel.report, report(request, 4, "waiting", "Production paused at the control booth. Operator approval required.", [...done])),
+      step.realtime.publish("operator-required", channel.report, report(request, 4, "waiting", "The booth will not move a single pixel without your signature.", [...done])),
     ]);
     if (!approval) {
       await step.realtime.publish("approval-expired", channel.report, report(request, 4, "denied", "Operator approval expired. Start a new order.", [...done]));
       return { status: "expired", serial };
     }
     done.push(4);
-    await step.realtime.publish("cooling-started", channel.report, report(request, 5, "working", "Operator approved. Cooling the pigment for five seconds; emergency stop remains available.", [...done]));
+    await step.realtime.publish("cooling-started", channel.report, report(request, 5, "working", "Signed. Letting one pixel of paint cool for five seconds. Emergency stop remains available.", [...done]));
     await step.sleep("cooling-cycle", "5s");
     done.push(5);
 
@@ -102,12 +102,11 @@ export const production = inngest.createFunction(
     if (!process.env.INNGEST_DEV || process.env.INNGEST_DEV === "0") {
       await inngest.score.experiment({ name: "pigment-recipe-accuracy", value: result.score / 100, experiment: experimentRef });
     }
-    const corrected = await step.run("correct-final-pigment", () => correctPigment(request.color, result.mixedColor));
     done.push(12);
-    await step.realtime.publish("recipe-tested", channel.report, report(request, 12, "working", `${variant} recipe scored ${result.score}/100 (RGB error ${result.delta}). Final pigment corrected to ${corrected}.`, [...done]));
+    await step.realtime.publish("recipe-tested", channel.report, report(request, 12, "working", `The ${variant} recipe won the coin toss: you ordered ${request.color}, the lab delivered ${result.mixedColor} (${result.score}/100). No refunds.`, [...done]));
 
-    const candidate = { serial, pixels: [{ color: corrected, x: request.x, y: request.y }], recipe: result, attempts: pigment.attempts, stamps: [], elapsedMs: 0 } satisfies Certificate;
-    await step.realtime.publish("inspection-dispatched", channel.report, report(request, 9, "working", "Dispatching three independent quality-control runs: position, pigment and pixel count.", [...done]));
+    const candidate = { serial, pixels: [{ color: result.mixedColor, x: request.x, y: request.y }], recipe: result, attempts: pigment.attempts, stamps: [], elapsedMs: 0 } satisfies Certificate;
+    await step.realtime.publish("inspection-dispatched", channel.report, report(request, 9, "working", "Three inspectors dispatched: position, pigment and a specialist who counts to one.", [...done]));
     done.push(9);
     await step.sendEvent("fan-out-inspections", STAMPS.map((stamp) => ({
       id: `pixel-${request.requestId}-${stamp}`, name: names.inspection, data: { ...request, stamp, candidate, completed: [...done] },
@@ -124,7 +123,7 @@ export const qualityControl = inngest.createFunction(
     const stamp = event.data.stamp as Certificate["stamps"][number];
     const inspection = await step.run("inspect-one-property", () => {
       const [pixel] = candidate.pixels;
-      const tests = { position: inBounds(pixel.x, pixel.y) && pixel.x === request.x && pixel.y === request.y, pigment: pixel.color === request.color, "single-pixel": candidate.pixels.length === 1 };
+      const tests = { position: inBounds(pixel.x, pixel.y) && pixel.x === request.x && pixel.y === request.y, pigment: pixel.color === candidate.recipe.mixedColor, "single-pixel": candidate.pixels.length === 1 };
       if (!STAMPS.includes(stamp) || !tests[stamp]) throw new NonRetriableError("Quality-control rejection");
       return { stamp, accepted: true };
     });
@@ -136,7 +135,7 @@ export const qualityControl = inngest.createFunction(
 );
 
 export const assembly = inngest.createFunction(
-  { id: "assembly-crane", triggers: [{ event: names.inspected }], batchEvents: { key: "event.data.requestId", maxSize: 3, timeout: "15s" } },
+  { id: "assembly-crane", triggers: [{ event: names.inspected }], batchEvents: { key: "event.data.requestId", maxSize: 3, timeout: "8s" } },
   async ({ events, step }) => {
     const initial = events[0].data;
     const request = requestSchema.parse(initial);

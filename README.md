@@ -1,6 +1,6 @@
 # Pixel Factory
 
-**All this. For one pixel.**
+**A very small order.** Twelve machines, three inspectors and your signature, for a single pixel.
 
 A twelve-station industrial production line devoted to manufacturing a single pixel on a 32 × 32 transparent canvas. Choose a pigment and a coordinate, launch the factory, authorize the process, observe the moving machines and receive one inspected pixel. The production floor reflects live reports from Inngest's workflows. The canvas really contains exactly one opaque pixel after successful production.
 
@@ -8,16 +8,16 @@ Created for [Inngest's 12 Days of [weird] Workflows](https://www.inngest.com/12-
 
 **[Play the live public demo](https://inngest-pixel-factory.vercel.app)**
 
-![Pixel Factory after a successful cloud production run with all twelve stations, one blue pixel and three accepted inspections](docs/demo.png)
+![Pixel Factory, ready to take an order](docs/demo.png)
 
 ## Try the factory
 
-- Choose any RGB color and click the output monitor to choose a coordinate. Click **Manufacture one pixel**. Approve the order at the control booth. Wait for all 12 stations and the single-pixel result.
+- Choose any RGB color and click the output monitor to choose a coordinate. Click **Manufacture one pixel**, then **Authorize production** when the order bar asks. Wait for all 12 stations and the single-pixel result.
 - **Furnace jam** injects a transient error and demonstrates durable recovery. Select **Express** to configure a higher scheduling priority.
 - **Invalid order** requests column 32, outside the valid 0–31 canvas. The workflow fails fast before producing any pixel.
 - **Emergency stop** cancels the order during approval or cooling. The output canvas stays empty.
 
-The canvas animation represents actual server-reported workflow state. The machinery is fictional, the events, durable steps, retries, inspections, batching and experiment scores are real. The two deterministic pigment recipes are measured by RGB distance from the target. Inngest Agent Evals records both the run score and variant attribution. The final correction makes the output match the selected color regardless of the experimental recipe.
+The canvas animation represents actual server-reported workflow state. The machinery is fictional, the events, durable steps, retries, inspections, batching and experiment scores are real. The two deterministic pigment recipes are measured by RGB distance from the target. Inngest Agent Evals records both the run score and variant attribution. The pixel you receive is exactly what the selected recipe mixed, so the experiment has a visible outcome: the precision recipe delivers your color, the quantized one delivers its nearest budget shade.
 
 ## Twelve mechanisms
 
@@ -62,6 +62,8 @@ npm run build
 ```
 
 ## Verified in production
+
+The screenshots in the table below and the pixel values they show come from the first version of the interface, before the delivered color followed the selected recipe.
 
 Five protocol unit tests passed, as well as type checking and the production build. All four browser journeys passed against the local Inngest Dev Server and again against Inngest Cloud on the public Vercel deployment. The test reads the actual RGBA raster and counts nontransparent pixels.
 

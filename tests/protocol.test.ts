@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calibrate, consolidateStamps, correctPigment, inBounds, requestSchema, STAMPS, STAGES, FLOW_ORDER, certificateSchema } from "../lib/protocol.ts";
+import { calibrate, consolidateStamps, inBounds, requestSchema, STAMPS, STAGES, FLOW_ORDER, certificateSchema } from "../lib/protocol.ts";
 
 test("factory has each required primitive in its actual workflow order", () => {
   assert.deepEqual(STAGES.map((item) => item.id), Array.from({ length: 12 }, (_, i) => i + 1));
@@ -19,7 +19,6 @@ test("color recipes produce measured RGB differences and scores", () => {
   const result = calibrate("#FFB250", "quantized");
   assert.equal(result.mixedColor, "#FFAA55");
   assert.ok(result.score < 100 && result.score > 0);
-  assert.equal(correctPigment("#FFB250", result.mixedColor), "#FFB250");
   assert.equal(calibrate("#112233", "quantized").score, 100);
 });
 

@@ -61,12 +61,6 @@ export function calibrate(color: string, variant: Certificate["recipe"]["variant
   return { variant, mixedColor, delta, score: Math.round(Math.max(0, 1 - delta / 32) * 100) };
 }
 
-export function correctPigment(targetColor: string, mixedColor: string) {
-  const target = rgb(targetColor), mixed = rgb(mixedColor);
-  const corrected = mixed.map((channel, index) => channel + (target[index] - channel));
-  return `#${corrected.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
-}
-
 export function consolidateStamps(stamps: string[]) {
   return stamps.length === STAMPS.length && STAMPS.every((stamp) => stamps.includes(stamp));
 }

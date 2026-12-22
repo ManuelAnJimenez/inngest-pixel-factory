@@ -41,7 +41,7 @@ function OutputMonitor({ certificate, target, setTarget, locked, color }: { cert
       </div>
       <span className="screen-caption">32 × 32 RGBA</span>
     </div>
-    <div className="output-description"><div className="eyebrow">OUTPUT MONITOR</div><strong className="pixel-count">{certificate ? "01" : "00"}<span> / 01</span></strong><b>{certificate ? "Pixel manufactured." : "Pixels manufactured"}</b><div className="target-detail"><span className="target-swatch" style={{ background: painted?.color ?? color }} /><span>{painted?.color ?? color}<small>({painted?.x ?? target.x}, {painted?.y ?? target.y})</small></span></div><small>{certificate ? "Exactly one opaque pixel on a transparent canvas." : "Click the monitor to choose the target position."}</small></div>
+    <div className="output-description"><strong className="pixel-count">{certificate ? "1" : "0"}<span> of 1 pixel</span></strong><b>{certificate ? "Delivered. Look closely." : "Your canvas is empty."}</b><div className="target-detail"><span className="target-swatch" style={{ background: color }} /><span><small>You order</small>{color}</span>{painted && <><span className="target-swatch" style={{ background: painted.color }} /><span><small>You got</small>{painted.color}</span></>}</div><small>{certificate ? `At column ${painted?.x}, row ${painted?.y}. Exactly one opaque pixel on a transparent canvas.` : `Click the canvas to choose where it lands. Now: column ${target.x}, row ${target.y}.`}</small></div>
   </div>;
 }
 
@@ -108,6 +108,12 @@ function Factory({ sessionId }: { sessionId: string }) {
   const canCancel = active && (status === "waiting" || stage === 5);
   const lastMessage = journal.at(-1)?.message;
   const jam = lastMessage?.includes("FURNACE JAM") ?? false;
+  const step = status === "idle" ? 0 : status === "finished" ? 4 : status === "waiting" && !approvalSent ? 2 : approvalSent || completed.includes(4) ? 3 : 1;
+  const hint = status === "idle" ? "Pick a color and a spot on the canvas, then start the line."
+    : status === "waiting" && !approvalSent ? "The line is waiting for you. Authorize within 3 minutes."
+    : status === "finished" ? "Your pixel is on the canvas."
+    : isTerminal(status) ? lastMessage ?? statusLabel[status]
+    : "Working. Some stations take about 10 seconds to report back.";
   useEffect(() => { if (journalBody.current) journalBody.current.scrollTop = journalBody.current.scrollHeight; }, [journal]);
   useEffect(() => {
     if (!active || !started) return;
@@ -153,17 +159,29 @@ function Factory({ sessionId }: { sessionId: string }) {
   return <main className="shell" style={{ "--selected-color": color } as CSSProperties}>
     <header className="topbar">
       <a className="brand" href="#top"><span className="brand-icon"><i/><i/><i/><i/></span><span>PIXEL <b>FACTORY</b><small>Industrial division / Line 01</small></span></a>
-      <div className="topright"><span className={`connection ${connected ? "online" : ""}`}><i/>{connected ? "INNGEST LIVE" : connectionStatus === "connecting" ? "CONNECTING" : "OFFLINE"}</span><a href="https://www.inngest.com/12-days-of-workflows" target="_blank" rel="noreferrer">The challenge ↗</a></div>
+      <div className="topright"><span className={`connection ${connected ? "online" : ""}`}><i/>{connected ? "INNGEST LIVE" : connectionStatus === "connecting" ? "CONNECTING" : "OFFLINE"}</span><a href="https://github.com/ManuelAnJimenez/inngest-pixel-factory" target="_blank" rel="noreferrer">Source code</a><a href="https://www.inngest.com/12-days-of-workflows" target="_blank" rel="noreferrer">The challenge</a></div>
     </header>
 
     <section className="hero" id="top">
-      <div className="hero-copy"><div className="eyebrow"><span className="signal"/> PRODUCTION LINE 01</div><h1>All this.<br/><em>For one pixel.</em></h1><p>Choose a color. Send it through twelve industrial machines. At the end, we paint exactly one pixel.</p><div className="hero-metrics"><div><b>{String(completed.length).padStart(2, "0")}<small>/12</small></b><span>Mechanisms</span></div><div><b>{inspections.length}<small>/3</small></b><span>QC checks</span></div><div><b>{(elapsed / 1000).toFixed(1)}<small>s</small></b><span>Elapsed</span></div></div></div>
+      <div className="hero-copy"><h1>A very small order.</h1><p>Twelve machines, three inspectors and your signature stand between you and a single pixel.</p></div>
       <OutputMonitor certificate={certificate} target={target} setTarget={resetTarget} locked={active} color={color} />
+    </section>
+
+    <section className={`order-bar ${status}`} aria-label="Your order">
+      <ol className="steps">{["Choose", "Order", "Authorize", "Collect"].map((label, index) => <li key={label} className={index < step ? "done" : index === step && !["denied", "cancelled", "failed"].includes(status) ? "current" : ""} aria-current={index === step ? "step" : undefined}><i>{index + 1}</i>{label}</li>)}</ol>
+      <p className="order-hint" role="status"><b>{statusLabel[status]}{started > 0 && status !== "idle" ? ` · ${(elapsed / 1000).toFixed(0)}s` : ""}</b>{!connected ? "Waiting for the live Inngest connection." : hint}</p>
+      <div className="order-actions">
+        {!active && <button className="primary" disabled={!connected || busy} onClick={launch}>{status === "idle" ? "Manufacture one pixel" : "Start another pixel"}</button>}
+        {status === "waiting" && <button className="primary approval" disabled={approvalSent || busy} onClick={() => current.current && action("approve", current.current)}>{approvalSent ? "Approval sent" : "Authorize production"}</button>}
+        {active && status !== "waiting" && <button className="primary" disabled><span className="spinner"/>In production</button>}
+        {canCancel && <button className="stop" disabled={cancelSent || busy} onClick={() => current.current && action("cancel", current.current)}>Emergency stop</button>}
+      </div>
+      {problem && <div className="error" role="alert">{problem}</div>}
     </section>
 
     <div className="workspace">
       <aside className="panel controls">
-        <div className="panel-heading"><div><span className="eyebrow">Control station</span><h2>New order</h2></div><span className="panel-index">01</span></div>
+        <div className="panel-heading"><h2>Order options</h2></div>
         <label className="field-label" htmlFor="color">Pigment</label>
         <div className="color-input"><input id="color" type="color" value={color} onChange={(event) => chooseColor(event.target.value)} disabled={active}/><span>{color}</span><span className="rgb-mark">RGB</span></div>
         <div className="palette" aria-label="Preset colors">{palette.map((entry) => <button key={entry} type="button" aria-label={`Choose ${entry}`} disabled={active} className={color === entry ? "selected" : ""} onClick={() => chooseColor(entry)} style={{ backgroundColor: entry }}/>)}</div>
@@ -174,25 +192,18 @@ function Factory({ sessionId }: { sessionId: string }) {
         <label className="field-label">Test the factory</label>
         <div className="modes" role="group" aria-label="Demonstration mode">{([ ["normal", "Normal production", "Complete all twelve stations"], ["jammed", "Furnace jam", "Inject a temporary retryable fault"], ["invalid", "Invalid order", "Reject an out-of-bounds pixel"] ] as const).map(([value, title, description]) => <button key={value} disabled={active} className={`mode ${mode === value ? "selected" : ""}`} onClick={() => setMode(value)}><span className="radio"/><span><b>{title}</b><small>{description}</small></span></button>)}</div>
         <label className="check"><input type="checkbox" checked={burst} onChange={(event) => setBurst(event.target.checked)} disabled={active}/> Send 3 duplicate drafts (debounce)</label>
-        <div className={`processing ${status}`}><span className="status-dot"/>{statusLabel[status]}{busy && <span className="spinner"/>}</div>
-        {!active && <button className="primary" disabled={!connected || busy} onClick={launch}>{status === "idle" ? "Manufacture one pixel" : "Start another pixel"}<span>▶</span></button>}
-        {status === "waiting" && <button className="primary approval" disabled={approvalSent || busy} onClick={() => current.current && action("approve", current.current)}>{approvalSent ? "Approval submitted" : "Authorize production"}<span>↵</span></button>}
-        {canCancel && <button className="stop" disabled={cancelSent || busy} onClick={() => current.current && action("cancel", current.current)}>■ Emergency stop</button>}
-        {active && !canCancel && <div className="wait-note">Wait for the next station to report.</div>}
-        {problem && <div className="error" role="alert">{problem}</div>}
-        {!connected && <div className="wait-note">Waiting for the live Inngest connection.</div>}
       </aside>
       <section className="panel factory-panel">
-        <div className="panel-heading"><div><span className="eyebrow">Live factory floor</span><h2>Production line</h2></div><div className="factory-progress"><b>{completed.length}/12</b><span>STATIONS</span></div></div>
+        <div className="panel-heading"><div><h2>Production line</h2></div><div className="factory-progress"><b>{completed.length}/12</b><span>STATIONS</span></div></div>
         <div className="progress"><span style={{ width: `${completed.length / 12 * 100}%` }}/></div>
         <FactoryScene stage={stage} completed={completed} color={color} status={status} jam={jam}/>
-        <div className={`live-banner ${status}`}><span className="live-marker"/><div><strong>{status === "idle" ? "Factory standing by" : STAGES.find((item) => item.id === stage)?.title ?? statusLabel[status]}</strong><p>{lastMessage ?? "Set a pigment and start the line to see actual Inngest events move the pixel."}</p></div></div>
+        <div className={`live-banner ${status}`}><span className="live-marker"/><div><strong>{status === "idle" ? "Factory standing by" : STAGES.find((item) => item.id === stage)?.title ?? statusLabel[status]}</strong><p>{lastMessage ?? "Start the line and watch real Inngest events move your pixel from machine to machine."}</p></div></div>
       </section>
     </div>
 
     <section className="bottom-grid">
-      <div className="panel log-panel"><div className="panel-heading"><div><span className="eyebrow">Incoming events</span><h2>Production telemetry</h2></div><span className="counter">{journal.length} REPORTS</span></div><div className="journal" ref={journalBody} aria-live="polite">{journal.length ? journal.map((entry, index) => <div className="log-entry" key={`${index}-${entry.at}`}><time>{new Date(entry.at).toLocaleTimeString([], { hour12: false })}</time><i className={entry.status}/><span>{entry.message}</span></div>) : <div className="empty">Live execution reports will appear here.</div>}</div></div>
-      <div className={`panel report-panel ${certificate ? "verified" : ""}`}><div className="panel-heading"><div><span className="eyebrow">Quality assurance</span><h2>Production report</h2></div><span className="qc-stamp">{certificate ? "PASSED" : "PENDING"}</span></div><div className="inspection-list">{STAMPS.map((stamp) => <div key={stamp}><i className={inspections.includes(stamp) ? "passed" : ""}>{inspections.includes(stamp) ? "✓" : "○"}</i>{stamp.replaceAll("-", " ")}</div>)}</div>{certificate ? <><div className="report-serial">{certificate.serial}</div><div className="report-metrics"><div><span>Draft events</span><b>{draftCount}</b></div><div><span>Mill attempts</span><b>{certificate.attempts}</b></div><div><span>A/B recipe</span><b>{certificate.recipe.variant}</b></div><div><span>Recipe score</span><b>{certificate.recipe.score}/100</b></div><div><span>RGB error</span><b>{certificate.recipe.delta}</b></div><div><span>Final color</span><b>{certificate.pixels[0].color}</b></div></div><div className="completed-report">✓ One batch commit. One actual pixel. Twelve mechanisms.</div></> : <p className="empty">The three independent inspections and calibration scores appear after the workflow runs.</p>}</div>
+      <div className="panel log-panel"><div className="panel-heading"><div><h2>Production telemetry</h2></div><span className="counter">{journal.length} REPORTS</span></div><div className="journal" ref={journalBody} aria-live="polite">{journal.length ? journal.map((entry, index) => <div className="log-entry" key={`${index}-${entry.at}`}><time>{new Date(entry.at).toLocaleTimeString([], { hour12: false })}</time><i className={entry.status}/><span>{entry.message}</span></div>) : <div className="empty">Live execution reports will appear here.</div>}</div></div>
+      <div className={`panel report-panel ${certificate ? "verified" : ""}`}><div className="panel-heading"><div><h2>Production report</h2></div><span className="qc-stamp">{certificate ? "PASSED" : "PENDING"}</span></div><div className="inspection-list">{STAMPS.map((stamp) => <div key={stamp}><i className={inspections.includes(stamp) ? "passed" : ""}>{inspections.includes(stamp) ? "✓" : "○"}</i>{stamp.replaceAll("-", " ")}</div>)}</div>{certificate ? <><div className="report-serial">{certificate.serial}</div><div className="report-metrics"><div><span>Draft events</span><b>{draftCount}</b></div><div><span>Mill attempts</span><b>{certificate.attempts}</b></div><div><span>A/B recipe</span><b>{certificate.recipe.variant}</b></div><div><span>Recipe score</span><b>{certificate.recipe.score}/100</b></div><div><span>RGB error</span><b>{certificate.recipe.delta}</b></div><div><span>Delivered</span><b>{certificate.pixels[0].color}</b></div></div><div className="completed-report">✓ One batch commit. One actual pixel. Twelve mechanisms.</div></> : <p className="empty">The three independent inspections and calibration scores appear after the workflow runs.</p>}</div>
     </section>
     <footer><span>PIXEL FACTORY / 12 Days of [weird] Workflows</span><span>Built with Inngest · Next.js · Canvas 2D</span></footer>
   </main>;
